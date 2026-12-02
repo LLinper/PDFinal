@@ -69,6 +69,7 @@ msbuild <engine>\cocos\2d\libcocos2d.vcxproj `
 
 ## 5. 注意
 
+- **提交作业时**：引擎目录不进 git，但要和源码一起打包提交（`third_party/cocos2d-x-3.17.2` 整个目录 + 其中 `licenses/`），否则"第三方源码单独目录 + 注明许可证"这一条不成立。
 - **不要修改 `cocos2d-x-3.17.2/` 里的文件**。要改引擎行为，用继承或包装，放在 `core/` 或 `game/Classes/`。
 - 路径**不要有中文和空格**，否则 MSBuild 的某些步骤会失败。
 - 磁盘占用：引擎 + 依赖 + 中间产物约 3–5 GB。
