@@ -14,17 +14,25 @@ game/
 
 | 场景 | 职责 | 主要接口 |
 |---|---|---|
-| `MainMenu` | 单机冒险 / 局域网 / 退出 | — |
-| `CharacterSelect` | 单机选 1 个角色，联机各选 1 个（不重复） | `World::Create` 的 `BattleConfig` |
-| `Map` | 一章 8 节点、分支选择 | 地图数据（待细化） |
-| `Battle` | 手牌、敌人意图、飘字、护盾/血条 | `Step` / `PreviewDamage` / `Event` |
-| `Result` | 胜利 / 失败，回主菜单 | `Snapshot` |
+| `MainMenu` | 单机冒险 / 局域网（创建或加入）/ 退出 | — |
+| `Lobby` | 联机才有：等对手、显示双方角色与准备状态 | `net` 的握手与 Ready |
+| `CharacterSelect` | 单机选 1 个角色，联机各选 1 个（不重复） | `Adventure::Create` 或 `BattleConfig` |
+| `Map` | 一章 8 节点、分支选择；**联机不进这个场景** | `Adventure::State` / `EnterNode` |
+| `Battle` | 手牌、敌人意图、飘字、护盾/血条 | `Step` / `CardFaceDamage` / `PreviewDamage` / `Event` |
+| `Result` | 胜利 / 失败，结算数据，回主菜单 | `RunState.stats` / `BattleState` |
+
+两条流程的差别就在场景串法：
+
+- 单机：`MainMenu → CharacterSelect → Map → Battle → (三选一) → Map → … → Result`
+- 联机：`MainMenu → Lobby → CharacterSelect → Battle → Result`（没有 `Map`）
 
 ## 硬规矩
 
 - **不算伤害、不改状态**：屏幕上的所有变化都必须来自 `Step` 返回的事件，或主机下发快照里的 `State()`。
+- **预览只调 `const` 接口**：卡面 `6(+2)` 用 `CardFaceDamage`，选中牌的总伤/破盾/掉血用 `PreviewDamage`；不许在界面里自己乘倍率。
 - **不缓存规则数据**：血量、护盾、手牌一律现读 `State()`。
 - **动画与逻辑分离**：事件先入队，播完一条再取下一条；动画未播完不发下一条命令，避免"事件乱序"。
+- **联机只走 `net` 的会话对象**：客机拿到 `Response` 就 `Load(snapshot)` 再播事件，不自己调 `Step`。
 - **不做同屏分屏**：每台机器一套键盘鼠标，屏幕全给自己。单机与联机用同一套操作。
 - **中文字体**：至少带一份，缺了会显示方块。
 
@@ -39,10 +47,13 @@ game/
 
 ## 待填清单
 
-- [ ] 五个场景骨架 + 场景切换
+- [ ] 六个场景骨架 + 场景切换（单机 / 联机两套串法）
 - [ ] 战斗界面（色块占位即可）：自己的手牌、敌人意图、血条/盾条
 - [ ] 事件 → 动画队列
+- [ ] 卡面与预览显示（两个结构体 → 屏幕上的 `6(+2)`、总伤、破盾、掉血）
+- [ ] 地图界面：读 `Adventure::State()` 画节点与分支，选节点、三选一弹窗
+- [ ] 联机大厅：建房、加入、Ready、等待对手
 - [ ] 联机模式下"用快照刷界面"的分支
 - [ ] `Resources/` 资源清单与中文字体
 
-接口见 [../docs/01_接口约定.md](../docs/01_接口约定.md) §4–5，操作方式见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md) §3.5。
+接口见 [../docs/01_接口约定.md](../docs/01_接口约定.md) §4–6，操作方式见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md) §3.5。
