@@ -2,7 +2,7 @@
 
 > 程序设计范式 · 期末项目 ｜ 卡牌构筑 ｜ 单机冒险 + 双人局域网共斗
 >
-> **当前状态**：框架与接口已定稿；骨架由吴搭建、张审核，实现按契约分工填充。
+> **当前状态**：框架与接口已定稿；吴已搭好骨架，待张审核。
 
 **一句话**：每个玩家带一套卡组，共享一个玩家阶段，一边出牌一边看敌人下一招，在一章地图里一路打到首领。单机时 1 人走完整章；联机时两台机器各控 1 人，合作打一场。
 
@@ -64,13 +64,13 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 
 | 目录 | 内容 | 现在的状态 |
 |---|---|---|
-| `core/` | 规则层静态库：`include/core/` 头文件 + `src/` 实现 | **头文件已提交并编过**，`src/` 待填 |
+| `core/` | 规则层静态库：`include/core/` 头文件 + `src/` 实现 | 公共头文件、空实现和内容占位表 |
 | `game/` | cocos2d-x 表现层：`Classes/` 源码、`Resources/` 资源 | 只有 README |
-| `net/` | 局域网联机（2 人，主机权威） | 只有 README |
-| `tests/` | 控制台测试程序 | 只有 README |
-| `proj.win32/` | VS 解决方案与四个工程 | 只有 README（工程待提交） |
+| `net/` | 局域网联机（2 人，主机权威） | 静态库工程占位 |
+| `tests/` | 控制台测试程序 | Runner 和 7 个占位用例 |
+| `proj.win32/` | VS 解决方案与项目配置 | 已有 `core` / `net` / `tests` 工程，待补 `game` |
 | `docs/` | 接口契约、规则定稿 | ✅ 已定稿 |
-| `ai-logs/` | AI 协作记录（课程要求可追溯） | 只有 README |
+| `ai-logs/` | AI 协作记录（课程要求可追溯） | 规则评审、分工与骨架搭建记录 |
 | `third_party/` | 第三方依赖说明与许可证 | ✅ |
 
 ## 四、接口一览
@@ -88,24 +88,18 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 
 联机时主机每一步下发**「序号 + 完整快照 + 事件」**，客机 `Load` 快照直接刷界面，事件只负责动画——客机不需要靠事件反推状态。
 
-头文件已按本文件落成 `core/include/core/`：`Core.h` 是唯一入口，里面转出 `Types.h` / `Content.h` / `Battle.h` / `Run.h` / `FixedArray.h`。六个文件都能单独 include 并通过 `cl /std:c++17 /W4` 编译，`World` / `Adventure` 的方法暂时只有声明——实现留在 `core/src/`。
+公共头文件位于 `core/include/core/`，统一通过 `Core.h` 引用。`World` / `Adventure` 在 `core/src/` 中已有可链接的空实现。
 
 详细签名、字段、错误码、容量上限见 **[docs/01_接口约定.md](docs/01_接口约定.md)**。
 
 ## 五、构建
 
-环境：Windows 10/11 + Visual Studio 2026（MSVC v145）+ Windows SDK 10.0.26100 + cocos2d-x 3.17.2（源码编译）。
+骨架环境为 Windows 10/11、Visual Studio 2026（MSVC v145）和 Windows SDK 10.0.26100。用 `proj.win32/PDFinal.sln` 构建 `Debug|Win32`，再运行 `bin\Debug\tests.exe`。命令见 [proj.win32/README.md](proj.win32/README.md)。
 
-```text
-1. 取引擎   见 third_party/README.md（放到 third_party/cocos2d-x-3.17.2）
-2. 编引擎   用引擎自带 build/cocos2d-win32.sln，Debug / Release 各编一次
-3. 打开     proj.win32/PDFinal.sln            ← 【待提交】
-4. 启动     game 工程，F5
-5. 跑测试   tests 工程直接运行（控制台，返回码 0 为通过）
-```
+`game` 工程后续使用 cocos2d-x 3.17.2，安装和编译引擎见 [third_party/README.md](third_party/README.md)。
 
 - 平台固定 **Win32**：现有引擎产物是 Win32（`build/Debug.win32/libcocos2d.lib`）。要上 x64 得先自己编一份 x64 引擎。
-- 四个工程：`core`（静态库）、`net`（静态库，不碰引擎）、`tests`（控制台 exe）、`game`（可执行程序）。
+- 解决方案已有 `core`（静态库）、`net`（静态库）和 `tests`（控制台 exe）。`game` 为后续补充的可执行程序。
 - **构建顺序**：`core` → `net` → `tests` / `game`。`tests` 不依赖 `game`，没装引擎的机器上也能跑规则和协议用例。
 - 配置约定见 [proj.win32/README.md](proj.win32/README.md)。
 - 编译选项：**C++17**、`/utf-8`（源码含中文注释，不加会出现 `C2001`）。
