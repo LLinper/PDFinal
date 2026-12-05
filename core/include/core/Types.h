@@ -47,6 +47,7 @@ inline constexpr std::uint16_t kMaxCardDefs         = 64;
 inline constexpr std::uint16_t kMaxRelicDefs        = 16;
 inline constexpr std::uint16_t kMaxIntentDefs       = 64;
 inline constexpr std::uint8_t  kMaxCharacterDefs    = 4;
+inline constexpr std::uint16_t kMaxEnemyDefs        = 16;   // 敌人表容量（不是 kMaxEnemies：那是场上敌人位）
 inline constexpr std::uint8_t  kMaxMapNodes         = 16;
 inline constexpr std::uint8_t  kMaxRewardChoices    = 3;
 inline constexpr std::uint8_t  kMaxPoolCards        = 8;    // 每个角色卡池
