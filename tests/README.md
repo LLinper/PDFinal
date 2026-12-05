@@ -19,6 +19,11 @@ static int g_fail = 0;
 
 `main` 返回失败条数，0 才算过。
 
+## 骨架阶段（谁先做）
+
+- **吴**：把 runner、`main`、7 个 `test_*.cpp` 立起来，每个文件 1 条空用例，先做到"能编、能跑、返回码正确"。用例内容留 `TODO`，骨架阶段**不许出现真实断言**——否则第一批"通过"是假的。
+- **张**：核验这套东西真的会红。把某条断言改成必假，跑一次应返回非 0 并打印 `文件:行号 表达式`；改回来应返回 0。跳过这一步，"全绿"很可能只是因为没有断言。
+
 ## 组织
 
 - 一个 `.cpp` 一个主题：`test_damage.cpp`、`test_poison.cpp`、`test_deck.cpp`、`test_turn.cpp`、`test_snapshot.cpp`、`test_adventure.cpp`、`test_protocol.cpp`

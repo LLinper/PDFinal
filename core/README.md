@@ -16,7 +16,7 @@ core/
 └─ src/            实现（外部不可见）
 ```
 
-**头文件已经写好并编过**（`cl /std:c++17 /W4` 通过，六个头文件各自单独 include 也能编）。现在缺的是 `src/` 里的实现和 `Content.cpp` 里的表数据：`World` / `Adventure` 的方法目前只有声明，链接时会缺符号——这是预期的，谁认领谁实现。
+**头文件已经写好并编过**（`cl /std:c++17 /W4` 通过，六个头文件各自单独 include 也能编）。现在缺的是 `src/` 里的实现和 `Content.cpp` 里的表数据：`World` / `Adventure` 的方法目前只有声明，链接时会缺符号——这是预期的。`src/` 的**骨架**（文件、类定义、占位表）由**吴**先立起来，**张**审核；骨架通过后才按下面的清单分工填真正的实现。
 
 ## 只做三件事
 
@@ -55,13 +55,18 @@ core/
 
 ## 待填清单
 
-- [x] `include/core/` 头文件：类型、`World`、`Adventure`、`CardFace` / `DamagePreview`、`Event`、内容表声明
-- [ ] `src/` 实现：五个类 + `World` 编排 + `Adventure`（头文件里的方法现在全是声明）
-- [ ] `src/Content.cpp`：四张表 + `kCardCount` 等计数 + `ValidateContent()`
+- [x] `include/core/` 头文件：类型、`World`、`Adventure`、`CardFace` / `DamagePreview`、`Event`、内容表声明（`3b75458`）
+- [ ] **骨架**：`src/` 五个内部类的空实现 + `World` / `Adventure` 的声明落地，链接不再缺符号 —— **吴**，方法体 `return` 默认值即可，不许写规则
+- [ ] **骨架**：`src/Content.cpp` 四张表的占位数据 + `kCardCount` 等计数 + `ValidateContent()` —— **吴**
+  - C++ 不允许零长数组，所以每张表至少放 1 条全零占位；但计数先写 0，免得占位被当成有效内容
+  - `static_assert(kCardCount <= kMaxCardDefs)` 这类断言从第一天就留着，填内容时它会先炸
+- [ ] **骨架验收**：干净目录 Debug 编过、`tests` 能跑 —— **张**，结论写 `ai-logs/`
+- [ ] 实现：`src/` 五个类（`DeckOps` / `DamageResolver` / `TurnEngine` / `EnemyAI` / `EffectResolver`）+ `World` 编排（骨架审核之后分工）
+- [ ] 实现：`Adventure`（地图、继承、三选一）（骨架审核之后分工）
 - [ ] 死亡与终局检查点：每个原子效果后判一次，失败优先（`docs/01` §3.4）
 - [ ] 首轮顺序：先全队清盾，再发「战斗开始」护盾，再逐个玩家回合开始
 - [ ] 单人结束回合：只结算点的那个人，其余人继续
-- [ ] 让 `tests` 能链接并跑到第一条用例
+- [ ] 让 `tests` 跑到第一条真实用例（不是空断言）
 
 ## 自检
 
