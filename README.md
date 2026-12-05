@@ -64,7 +64,7 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 
 | 目录 | 内容 | 现在的状态 |
 |---|---|---|
-| `core/` | 规则层静态库：`include/core/` 头文件 + `src/` 实现 | 只有 README，代码待填 |
+| `core/` | 规则层静态库：`include/core/` 头文件 + `src/` 实现 | **头文件已提交并编过**，`src/` 待填 |
 | `game/` | cocos2d-x 表现层：`Classes/` 源码、`Resources/` 资源 | 只有 README |
 | `net/` | 局域网联机（2 人，主机权威） | 只有 README |
 | `tests/` | 控制台测试程序 | 只有 README |
@@ -87,6 +87,8 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 | 测试 runner | `tests/` 自写约 30 行 | 测试 | 一条规则一条用例 |
 
 联机时主机每一步下发**「序号 + 完整快照 + 事件」**，客机 `Load` 快照直接刷界面，事件只负责动画——客机不需要靠事件反推状态。
+
+头文件已按本文件落成 `core/include/core/`：`Core.h` 是唯一入口，里面转出 `Types.h` / `Content.h` / `Battle.h` / `Run.h` / `FixedArray.h`。六个文件都能单独 include 并通过 `cl /std:c++17 /W4` 编译，`World` / `Adventure` 的方法暂时只有声明——实现留在 `core/src/`。
 
 详细签名、字段、错误码、容量上限见 **[docs/01_接口约定.md](docs/01_接口约定.md)**。
 

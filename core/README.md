@@ -7,8 +7,16 @@
 ```text
 core/
 ├─ include/core/   对外头文件（game / net / tests 只 include 这里）
+│  ├─ Core.h       唯一入口，其它头文件都从这里转出去
+│  ├─ Types.h      句柄、容量、枚举、错误码、快照版本
+│  ├─ Content.h    效果 / 卡牌 / 遗物 / 角色 / 招式 / 敌人的表结构
+│  ├─ Battle.h     战斗状态、命令、事件、快照、World
+│  ├─ Run.h        地图、三选一、RunState、Adventure
+│  └─ FixedArray.h 定长容器模板
 └─ src/            实现（外部不可见）
 ```
+
+**头文件已经写好并编过**（`cl /std:c++17 /W4` 通过，六个头文件各自单独 include 也能编）。现在缺的是 `src/` 里的实现和 `Content.cpp` 里的表数据：`World` / `Adventure` 的方法目前只有声明，链接时会缺符号——这是预期的，谁认领谁实现。
 
 ## 只做三件事
 
@@ -47,16 +55,12 @@ core/
 
 ## 待填清单
 
-- [ ] `include/core/` 头文件：类型、`World`、`Adventure`、`CardFace` / `DamagePreview`、`Event`、内容表声明
-- [ ] `src/` 实现：上面的五个类 + `World` 编排 + `Adventure`
-- [ ] 状态字段：`characterId` / `enemyId` / `enemyScriptIndex` / `enemyPhaseTwo` / `hasEndedTurn` / `outcome`（缺一个，`Save/Load` 就恢复不全）
-- [ ] 数值上限常量：`kMaxShield` / `kMaxStatusLayers` = 999，写入前 clamp
+- [x] `include/core/` 头文件：类型、`World`、`Adventure`、`CardFace` / `DamagePreview`、`Event`、内容表声明
+- [ ] `src/` 实现：五个类 + `World` 编排 + `Adventure`（头文件里的方法现在全是声明）
+- [ ] `src/Content.cpp`：四张表 + `kCardCount` 等计数 + `ValidateContent()`
 - [ ] 死亡与终局检查点：每个原子效果后判一次，失败优先（`docs/01` §3.4）
 - [ ] 首轮顺序：先全队清盾，再发「战斗开始」护盾，再逐个玩家回合开始
 - [ ] 单人结束回合：只结算点的那个人，其余人继续
-- [ ] 内容表：4 角色 × 8 张牌、3 个遗物、敌人招式（数值填完冻结）
-- [ ] 内容表校验 `ValidateContent()`：ID 连续、ID 在有效范围内、`effectCount` 不越界
-- [ ] 冒险：地图节点、三选一、只回写四个字段
 - [ ] 让 `tests` 能链接并跑到第一条用例
 
 ## 自检
