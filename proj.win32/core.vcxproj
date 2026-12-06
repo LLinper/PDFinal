@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{868663E1-60A1-4B5B-BE1D-765490A11720}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>core</RootNamespace>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="PDFinal.props" />
+  </ImportGroup>
+  <ItemGroup>
+    <ClCompile Include="..\core\src\DeckOps.cpp" />
+    <ClCompile Include="..\core\src\DamageResolver.cpp" />
+    <ClCompile Include="..\core\src\TurnEngine.cpp" />
+    <ClCompile Include="..\core\src\EnemyAI.cpp" />
+    <ClCompile Include="..\core\src\EffectResolver.cpp" />
+    <ClCompile Include="..\core\src\World.cpp" />
+    <ClCompile Include="..\core\src\Adventure.cpp" />
+    <ClCompile Include="..\core\src\Content.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\core\include\core\Battle.h" />
+    <ClInclude Include="..\core\include\core\Content.h" />
+    <ClInclude Include="..\core\include\core\Core.h" />
+    <ClInclude Include="..\core\include\core\FixedArray.h" />
+    <ClInclude Include="..\core\include\core\Run.h" />
+    <ClInclude Include="..\core\include\core\Types.h" />
+    <ClInclude Include="..\core\src\BattleModules.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

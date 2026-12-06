@@ -1,8 +1,18 @@
 # proj.win32 —— VS 解决方案
 
-四个工程共用一个 `.sln`（**待提交**）。平台固定 **Win32**，配置 Debug / Release，与已编好的引擎产物（`build/Debug.win32/libcocos2d.lib`）保持一致。
+**当前解决方案包含 `core`、`net`、`tests`，待补 `game` 工程。** 平台固定 **Win32**，配置 Debug / Release，与引擎的 Win32 产物保持一致。
 
-骨架阶段只建前三个工程（`core` / `net` / `tests`），由**吴**在 `feat/skeleton` 上完成；`game` 要等引擎产物就绪再补第 5～6 步。**没补齐之前，在本文件顶部记一行还缺哪个工程**，别让人以为工程齐了。
+骨架由吴在 `feat/skeleton` 上搭建。`game` 等引擎产物就绪后再补第 5～6 步。
+
+在 Visual Studio 开发者 PowerShell 中，从仓库根目录运行：
+
+```powershell
+msbuild .\proj.win32\PDFinal.sln /p:Configuration=Debug /p:Platform=Win32
+.\bin\Debug\tests.exe
+$LASTEXITCODE
+```
+
+构建会在 `bin\Debug\` 生成 `core.lib`、`net.lib` 和 `tests.exe`。骨架阶段 runner 应统计 7 个占位用例、0 条断言并返回 0。
 
 | 工程 | 类型 | 源目录 | 依赖 | 链接什么 |
 |---|---|---|---|---|
