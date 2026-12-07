@@ -127,12 +127,6 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 
 ## 八、分工与提交约定
 
-| 成员 | 现行职责 | 主要落点 |
-|---|---|---|
-| 吴 | 规则层实现 | `core/src/` |
-| 张 | 内容与审核 | `core/src/Content.cpp`、`tests/`、`ai-logs/` |
-| 吕 | 接口、联机与合并 | `docs/`、`net/`、`game/`、合并 `main` |
-
 - `main` 只经 PR 进入；分支从 `main` 拉、合并后删除；一条提交只做一件事。
 - 提交前缀：`feat` / `fix` / `docs` / `test` / `chore`；AI 参与的实现加 `Co-authored-by`，并在 `ai-logs/` 留一条记录。
 - 先改 `docs/01`（接口）→ 再改 `tests`（用例）→ 最后写 `core`（实现）。
