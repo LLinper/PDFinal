@@ -16,7 +16,7 @@ core/
 └─ src/            实现（外部不可见）
 ```
 
-公共头文件和 `src/` 的骨架已就绪。`World` / `Adventure` 已有可链接的空实现，五个内部模块入口在 `src/BattleModules.h`。骨架由张审核，审核通过后按下面的清单分工实现。
+公共头文件和 `src/` 的骨架已就绪。`World` / `Adventure` 已有可链接的空实现，五个内部模块入口在 `src/BattleModules.h`。下面按依赖顺序列出剩余工作。
 
 ## 只做三件事
 
@@ -60,9 +60,9 @@ core/
 - [x] **骨架**：`src/Content.cpp` 五张表的占位数据、计数和 `ValidateContent()`
   - C++ 不允许零长数组，所以每张表放 1 条占位，计数为 0。校验入口返回占位提示。
   - `static_assert(kCardCount <= kMaxCardDefs)` 这类断言从第一天就留着，填内容时它会先炸
-- [ ] **骨架验收**：干净目录 Debug 编过、`tests` 能跑 —— **张**，结论写 `ai-logs/`
-- [ ] 实现：`src/` 五个类（`DeckOps` / `DamageResolver` / `TurnEngine` / `EnemyAI` / `EffectResolver`）+ `World` 编排（骨架审核之后分工）
-- [ ] 实现：`Adventure`（地图、继承、三选一）（骨架审核之后分工）
+- [x] **骨架验收**：干净目录 Debug 编过、`tests` 能跑（两份审核记录在 `ai-logs/`）
+- [ ] 实现：`src/` 五个类（`DeckOps` / `DamageResolver` / `TurnEngine` / `EnemyAI` / `EffectResolver`）+ `World` 编排
+- [ ] 实现：`Adventure`（地图、继承、三选一）
 - [ ] 死亡与终局检查点：每个原子效果后判一次，失败优先（`docs/01` §3.4）
 - [ ] 首轮顺序：先全队清盾，再发「战斗开始」护盾，再逐个玩家回合开始
 - [ ] 单人结束回合：只结算点的那个人，其余人继续
