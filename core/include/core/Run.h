@@ -20,7 +20,7 @@ enum class NodeKind : std::uint8_t {
 struct MapNode {
     std::uint8_t kind = 0;      // NodeKind
     std::uint8_t layer = 0;     // 0～2
-    std::uint8_t next[2]{};     // 后继节点下标
+    std::uint8_t next[2]{kNoNode, kNoNode};  // 后继节点下标，kNoNode 表示没有
     std::uint8_t nextCount = 0;
     bool         cleared = false;
 };
