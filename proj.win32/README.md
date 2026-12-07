@@ -2,7 +2,7 @@
 
 **当前解决方案包含 `core`、`net`、`tests`，待补 `game` 工程。** 平台固定 **Win32**，配置 Debug / Release，与引擎的 Win32 产物保持一致。
 
-骨架由吴在 `feat/skeleton` 上搭建。`game` 等引擎产物就绪后再补第 5～6 步。
+`game` 工程等引擎产物就绪后再补第 5～6 步。
 
 在 Visual Studio 开发者 PowerShell 中，从仓库根目录运行：
 
@@ -33,7 +33,7 @@ $LASTEXITCODE
 
 ## 建工程的顺序
 
-第 1～4 步由**吴**做；第 5～6 步等 `third_party/` 里编出 `libcocos2d.lib` 之后再补。
+第 1～4 步现在可直接做；第 5～6 步等 `third_party/` 里编出 `libcocos2d.lib` 之后再补。
 
 1. 新建空解决方案 `PDFinal.sln`。
 2. 加 `core`（静态库），先保证单独编过——它不该依赖任何引擎头。
