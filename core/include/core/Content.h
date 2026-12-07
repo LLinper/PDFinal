@@ -24,12 +24,14 @@ enum class EffectVerb : std::uint8_t {
     DamageBonus,  // 只给 Passive 遗物用：第 2 步固定加伤
 };
 
+// 目标一律相对施放者（docs/01 §10）。敌人眼里的"敌方"就是玩家位，
+// 所以敌招打玩家写 SingleEnemy / AllEnemies，不写 SingleAlly / AllAllies。
 enum class TargetKind : std::uint8_t {
-    Self,
-    SingleEnemy,
-    AllEnemies,
-    SingleAlly,   // 敌人视角 = 打一名玩家
-    AllAllies,    // 敌人视角 = 群伤
+    Self,          // 施放者自己
+    SingleEnemy,   // 敌对阵营的一个存活角色
+    AllEnemies,    // 敌对阵营全体存活角色
+    SingleAlly,    // 同阵营的一个存活角色（可以是自己）
+    AllAllies,     // 同阵营全体存活角色
 };
 
 enum class DamageKind : std::uint8_t {
@@ -121,7 +123,8 @@ struct CharacterDef {
 
 struct IntentDef {
     IntentId     id = 0;
-    TargetKind   target = TargetKind::SingleAlly;
+    // 相对施放者：敌招打玩家用 SingleEnemy / AllEnemies，别用 SingleAlly / AllAllies
+    TargetKind   target = TargetKind::SingleEnemy;
     EffectDef    effects[kMaxEffectsPerIntent]{};
     std::uint8_t effectCount = 0;
     const char*  name = "";
@@ -131,9 +134,11 @@ struct EnemyDef {
     std::uint16_t id = 0;
     std::int16_t  maxHp = 1;
     IntentId      intents[kMaxIntentsPerEnemy]{};
-    std::uint8_t  intentCount = 0;      // 第一套序列长度
-    std::int16_t  phaseHpPct = 0;       // 血量低于 maxHp 的百分之几切第二阶段；0 = 不切
-    std::uint8_t  phaseIntentFrom = 0;  // 第二阶段从第几招开始循环
+    std::uint8_t  intentCount = 0;       // 第一阶段序列长度，有效区间 [0, intentCount)
+    std::int16_t  phaseHpPct = 0;        // 血量低于 maxHp 的百分之几切第二阶段；0 = 不切
+    std::uint8_t  phaseIntentFrom = 0;   // 第二阶段起点，有第二阶段时必须 == intentCount
+    std::uint8_t  phaseIntentCount = 0;  // 第二阶段长度；0 = 没有第二阶段，
+                                         // 有效区间 [phaseIntentFrom, phaseIntentFrom + phaseIntentCount)
     const char*   name = "";
 };
 

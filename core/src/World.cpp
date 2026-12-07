@@ -23,6 +23,10 @@ DamagePreview World::PreviewDamage(ActorId, CardId, ActorId) const {
     return {};
 }
 
+SupportPreview World::PreviewSupport(ActorId, CardId, ActorId, ActorId) const {
+    return {};
+}
+
 const BattleState& World::State() const {
     return state_;
 }
