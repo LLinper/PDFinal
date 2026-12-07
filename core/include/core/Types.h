@@ -59,7 +59,7 @@ inline constexpr std::int16_t kMaxStatusLayers  = 999;
 inline constexpr std::int16_t kMaxHp            = 32767;
 
 // 快照版本：BattleState / RunState 加字段就 +1，Load 拒绝不匹配的版本
-inline constexpr std::uint32_t kSnapshotVersion = 3;
+inline constexpr std::uint32_t kSnapshotVersion = 4;   // v3→v4：RewardChoice 加 kind / relics
 
 // ---------------------------------------------------------------------------
 // 状态与阵营

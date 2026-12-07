@@ -45,6 +45,12 @@ enum class RelicTiming : std::uint8_t {
     Passive,      // 不触发，只在算伤害第 2 步出现
 };
 
+// 入局自带 / 宝箱候选池（见 docs/02 §2.7、§2.9）
+enum class RelicObtain : std::uint8_t {
+    Initial  = 0,  // Adventure::Create 直接写进 RunState.relics
+    Treasure = 1,  // 宝箱三选一的候选池
+};
+
 struct EffectDef {
     EffectVerb verb   = EffectVerb::Damage;
     TargetKind target = TargetKind::SingleEnemy;
@@ -84,6 +90,7 @@ constexpr bool IsAttackCard(const CardDef& card) {
 struct RelicDef {
     RelicId      id = 0;
     RelicTiming  timing = RelicTiming::Passive;
+    RelicObtain  obtain = RelicObtain::Treasure;  // Initial = 入局自带
     EffectDef    effect{};
     const char*  name = "";
 };
