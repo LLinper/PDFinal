@@ -5,7 +5,14 @@
 void Test_Damage_Placeholder();
 void Test_Poison_Placeholder();
 void Test_Deck_Placeholder();
-void Test_Turn_Placeholder();
+void Test_Turn_InvalidWorld();
+void Test_Turn_InvalidActor();
+void Test_Turn_SingleEndTurn();
+void Test_Turn_DoubleEndTurn();
+void Test_Turn_TwoPlayersEndTurn();
+void Test_Turn_GuardStartShield();
+void Test_Turn_RejectedKeepsState();
+void Test_Turn_EnemyActsAfterRound();
 void Test_Snapshot_Placeholder();
 void Test_Adventure_Placeholder();
 void Test_Protocol_Placeholder();
@@ -15,7 +22,14 @@ int main() {
         {"damage", Test_Damage_Placeholder},
         {"poison", Test_Poison_Placeholder},
         {"deck", Test_Deck_Placeholder},
-        {"turn", Test_Turn_Placeholder},
+        {"turn:invalid-world", Test_Turn_InvalidWorld},
+        {"turn:invalid-actor", Test_Turn_InvalidActor},
+        {"turn:single-end", Test_Turn_SingleEndTurn},
+        {"turn:double-end", Test_Turn_DoubleEndTurn},
+        {"turn:two-players", Test_Turn_TwoPlayersEndTurn},
+        {"turn:guard-shield", Test_Turn_GuardStartShield},
+        {"turn:rejected-keeps-state", Test_Turn_RejectedKeepsState},
+        {"turn:enemy-acts", Test_Turn_EnemyActsAfterRound},
         {"snapshot", Test_Snapshot_Placeholder},
         {"adventure", Test_Adventure_Placeholder},
         {"protocol", Test_Protocol_Placeholder},

@@ -1,3 +1,172 @@
-void Test_Turn_Placeholder() {
-    // TODO: Cover turn progression and battle outcomes.
+// test_turn.cpp —— 回合推进与终局（战斗核心的验收用例，先红后绿）
+//
+// 规则来源：docs/01 §3.3 / §3.4、docs/02 §2.1；敌人数值见 docs/07。
+// 现在 core 还是空实现，这些用例应当**先失败**；TurnEngine / EnemyAI / World::Step
+// 写完后转绿。失败不是测试写错，是实现还没写。
+
+#include <cstring>
+
+#include "core/Core.h"
+
+#include "TestRunner.h"
+
+namespace {
+
+using namespace core;
+
+Command EndTurn(ActorId actor) {
+    Command cmd{};
+    cmd.verb = Verb::EndTurn;
+    cmd.actor = actor;
+    return cmd;
+}
+
+Command PlayCard(ActorId actor, std::uint8_t handIndex) {
+    Command cmd{};
+    cmd.verb = Verb::PlayCard;
+    cmd.actor = actor;
+    cmd.handIndex = handIndex;
+    cmd.target = kNoActor;
+    return cmd;
+}
+
+// 1～2 名玩家 + 1 个敌人的最小战斗。
+// 牌组直接取角色表的 starterDeck，避免测试里硬编码卡牌 ID；不带遗物，排除干扰。
+BattleConfig MakeConfig(std::uint8_t playerCount, std::uint16_t enemyId = 0,
+                        std::uint8_t firstCharacter = 0) {
+    BattleConfig cfg{};
+    cfg.playerCount = playerCount;
+    cfg.enemyCount = 1;
+    cfg.enemyIds[0] = enemyId;
+
+    for (std::uint8_t i = 0; i < playerCount; ++i) {
+        const std::uint8_t cid = static_cast<std::uint8_t>(firstCharacter + i);
+        cfg.players[i].characterId = cid;
+        cfg.players[i].hp = 0;  // 0 = 用角色表 maxHp
+        if (cid < kCharacterCount) {
+            const CharacterDef& def = kCharacters[cid];
+            cfg.players[i].deckCount = def.starterCount;
+            for (std::uint8_t k = 0; k < def.starterCount; ++k) {
+                cfg.players[i].deck[k] = def.starterDeck[k];
+            }
+        }
+    }
+    return cfg;
+}
+
+bool SameState(const BattleState& left, const BattleState& right) {
+    return std::memcmp(&left, &right, sizeof(BattleState)) == 0;
+}
+
+}  // namespace
+
+// 无效局面上调用 Step：一律 InternalError，状态不变（01 §6.1）。
+void Test_Turn_InvalidWorld() {
+    World world;
+    CHECK(!world.IsValid());
+
+    const Snapshot before = world.Save();
+    const StepResult result = world.Step(EndTurn(0));
+    CHECK(result.code == StepCode::InternalError);
+    CHECK(result.eventCount == 0);
+    CHECK(world.Save().checksum == before.checksum);
+    CHECK(world.State().actorCount == 0);
+}
+
+// 敌人位下标（4）不是玩家：InvalidActor，且不改状态（01 §4 错误码优先级）。
+void Test_Turn_InvalidActor() {
+    World world = World::Create(MakeConfig(1), 11);
+    CHECK(world.IsValid());
+
+    const BattleState before = world.State();
+    const StepResult result = world.Step(EndTurn(kEnemyActorBase));
+    CHECK(result.code == StepCode::InvalidActor);
+    CHECK(SameState(before, world.State()));
+}
+
+// 单人结束回合：同一 Step 里跑完 敌人行动 + 下一轮开始，回到 PlayerAction，
+// 能量重置 3、抽回 5 张、hasEndedTurn 清回 false（01 §3.3、02 §2.1）。
+void Test_Turn_SingleEndTurn() {
+    World world = World::Create(MakeConfig(1), 5);
+    CHECK(world.IsValid());
+
+    const BattleState& start = world.State();
+    CHECK(start.playerCount == 1);
+    CHECK(start.actors[0].handCount == 5);
+    CHECK(start.actors[0].energy == 3);
+
+    const StepResult result = world.Step(EndTurn(0));
+    CHECK(result.code == StepCode::Ok);
+
+    const BattleState& next = world.State();
+    CHECK(next.phase == Phase::PlayerAction);
+    CHECK(next.actors[0].hasEndedTurn == false);
+    CHECK(next.actors[0].energy == 3);
+    CHECK(next.actors[0].handCount == 5);
+}
+
+// 两个人：A 结束后立刻回到 PlayerAction，B 还能继续出牌；
+// A 再点一次结束不能重复结算（01 §3.3 第 2 条、§13.3）。
+void Test_Turn_DoubleEndTurn() {
+    World world = World::Create(MakeConfig(2), 6);
+    CHECK(world.IsValid());
+
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.State().phase == Phase::PlayerAction);
+    CHECK(world.State().actors[0].hasEndedTurn == true);
+    CHECK(world.State().actors[1].hasEndedTurn == false);
+
+    const StepResult again = world.Step(EndTurn(0));
+    CHECK(again.code == StepCode::NotYourTurn);
+}
+
+// 两人都结束后才进敌人回合，然后下一轮两人都清标记、各自重置能量与手牌。
+void Test_Turn_TwoPlayersEndTurn() {
+    World world = World::Create(MakeConfig(2), 7);
+    CHECK(world.IsValid());
+
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.Step(EndTurn(1)).code == StepCode::Ok);
+
+    const BattleState& next = world.State();
+    CHECK(next.phase == Phase::PlayerAction);
+    CHECK(next.actors[0].hasEndedTurn == false);
+    CHECK(next.actors[1].hasEndedTurn == false);
+    CHECK(next.actors[0].energy == 3);
+    CHECK(next.actors[1].energy == 3);
+    CHECK(next.actors[1].handCount == 5);
+}
+
+// 守卫的回合开始效果：+3 护盾（02 §2.1 ①、02 §2.6）。
+// Create 必须已经把第一个 PlayerStart 结算完，否则玩家第一回合无牌可出。
+void Test_Turn_GuardStartShield() {
+    World world = World::Create(MakeConfig(1, 0, 3), 9);
+    CHECK(world.IsValid());
+    CHECK(world.State().actors[0].shield == 3);
+    CHECK(world.State().phase == Phase::PlayerAction);
+}
+
+// 被拒绝的命令必须逐字节不改状态（01 §4 事务性）。
+void Test_Turn_RejectedKeepsState() {
+    World world = World::Create(MakeConfig(1), 13);
+    CHECK(world.IsValid());
+
+    const Snapshot before = world.Save();
+    const StepResult result = world.Step(PlayCard(0, kMaxHand));  // 10，越界
+    CHECK(result.code == StepCode::HandIndexOutOfRange);
+    CHECK(world.Save().checksum == before.checksum);
+    CHECK(world.State().actors[0].handCount == 5);
+    CHECK(world.State().actors[0].energy == 3);
+}
+
+// 敌人真的行动了：E00 第 1 招「直击」直伤 12（docs/07），单人无盾 → 掉 12 血。
+void Test_Turn_EnemyActsAfterRound() {
+    World world = World::Create(MakeConfig(1, 0, 0), 17);
+    CHECK(world.IsValid());
+
+    const std::int16_t maxHp = world.State().actors[0].maxHp;
+    CHECK(maxHp > 12);
+
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.State().actors[0].hp == static_cast<std::int16_t>(maxHp - 12));
 }
