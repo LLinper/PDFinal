@@ -144,6 +144,16 @@ struct DamagePreview {
     bool lethal = false;
 };
 
+// 支援预览：治疗 / 护盾 / 能量 / 抽牌。target 与 beneficiary 不是一回事，
+// 见 World::PreviewSupport 的注释。
+struct SupportPreview {
+    bool          valid = false;   // false = 此刻没有会生效的支援效果
+    std::int16_t  heal = 0;        // 已含修女 healBonus
+    std::int16_t  shield = 0;      // 已含上限截断
+    std::int16_t  energy = 0;      // 可负
+    std::uint8_t  draw = 0;        // 实际抽几张
+};
+
 // ---------------------------------------------------------------------------
 // 快照
 // ---------------------------------------------------------------------------
@@ -163,6 +173,8 @@ static_assert(std::is_trivially_copyable_v<BattleState>, "BattleState 必须能�
 
 struct PlayerSetup {
     std::uint8_t characterId = 0;
+    // 起始血量：0 = 用角色表的 maxHp（联机开战即满血）；必须在 (0, maxHp] 内
+    std::int16_t hp = 0;
     CardId       deck[kMaxDeck]{};
     std::uint16_t deckCount = 0;
     RelicId      relics[kMaxRelics]{};
@@ -199,6 +211,12 @@ public:
 
     // 预览：对指定目标算第 4～7 步的结果；valid = false 表示没有可预览的伤害
     DamagePreview PreviewDamage(ActorId attacker, CardId card, ActorId target) const;
+
+    // 支援预览：target = 出牌时玩家选的目标（command.target，Self / All* 牌传 kNoActor）；
+    // beneficiary = 要预览的受益者，必须是 caster 的己方存活角色。
+    // 盾击这类牌两者不同：target 是敌人，beneficiary 是自己。
+    SupportPreview PreviewSupport(ActorId caster, CardId card, ActorId target,
+                                  ActorId beneficiary) const;
 
     const BattleState& State() const;
 

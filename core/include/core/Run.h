@@ -13,8 +13,15 @@ namespace core {
 
 // 节点类型
 enum class NodeKind : std::uint8_t {
-    Battle = 0,  // 普通战斗
-    Boss   = 1,  // 首领战
+    Battle   = 0,  // 普通战斗
+    Boss     = 1,  // 首领战
+    Treasure = 2,  // 宝箱：不打架，进节点直接三选一遗物
+};
+
+// 奖励种类：战后选牌 / 宝箱选遗物（docs/01 §6.3）
+enum class RewardKind : std::uint8_t {
+    Card  = 0,
+    Relic = 1,
 };
 
 struct MapNode {
@@ -26,9 +33,11 @@ struct MapNode {
 };
 
 struct RewardChoice {
+    RewardKind   kind = RewardKind::Card;  // Card = 战后选牌；Relic = 宝箱选遗物
     CardId       cards[kMaxRewardChoices]{};
-    std::uint8_t count = 0;
-    bool         pending = false;  // true = 正在等玩家三选一
+    RelicId      relics[kMaxRewardChoices]{};
+    std::uint8_t count = 0;    // 候选个数，1～3
+    bool         pending = false;  // true = 正在等玩家选一个
 };
 
 struct RunStats {

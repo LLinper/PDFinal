@@ -39,7 +39,7 @@ core/
 另外有两个**不属于** `Step` 的东西，别塞进去：
 
 - `Adventure`：单机地图与跨战斗继承，只回写血量 / 牌组 / 遗物 / 统计。
-- `Preview`：`CardFaceDamage` 与 `PreviewDamage`，`const` 只读，和 `Step` 共用同一段伤害计算。
+- `Preview`：`CardFaceDamage`、`PreviewDamage`、`PreviewSupport`，`const` 只读，和 `Step` 共用同一段伤害 / 支援计算。`PreviewSupport` 的 `target`（玩家选的目标）与 `beneficiary`（受益者）是两个参数，盾击这类牌两者不同。
 
 这样既保住"只有一个地方能改状态"，也满足课程的"面向对象设计"——不是把所有逻辑塞进一个类。
 
