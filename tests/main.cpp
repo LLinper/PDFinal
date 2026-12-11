@@ -76,7 +76,11 @@ void Test_Snapshot_RejectsDeadHand();
 void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
 void Test_Adventure_Placeholder();
-void Test_Protocol_Placeholder();
+void Test_Protocol_Header();
+void Test_Protocol_Fragmentation();
+void Test_Protocol_Coalescing();
+void Test_Protocol_InvalidHeader();
+void Test_Protocol_PayloadLimit();
 
 void Test_Content_Validate();
 void Test_Content_Count();
@@ -159,7 +163,11 @@ int main() {
         {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
         {"adventure", Test_Adventure_Placeholder},
-        {"protocol", Test_Protocol_Placeholder},
+        {"protocol.header", Test_Protocol_Header},
+        {"protocol.fragmentation", Test_Protocol_Fragmentation},
+        {"protocol.coalescing", Test_Protocol_Coalescing},
+        {"protocol.invalid-header", Test_Protocol_InvalidHeader},
+        {"protocol.payload-limit", Test_Protocol_PayloadLimit},
         {"content", Test_Content_Validate},
         {"content.count", Test_Content_Count},
         {"content.pool", Test_Content_Pool},

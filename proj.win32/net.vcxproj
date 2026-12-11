@@ -33,7 +33,8 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="..\net\NetSkeleton.cpp" />
+    <ClCompile Include="..\net\ProtocolFrame.cpp" />
+    <ClInclude Include="..\net\ProtocolFrame.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="core.vcxproj">
