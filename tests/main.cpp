@@ -14,7 +14,12 @@ void Test_Turn_TwoPlayersEndTurn();
 void Test_Turn_GuardStartShield();
 void Test_Turn_RejectedKeepsState();
 void Test_Turn_EnemyActsAfterRound();
-void Test_Snapshot_Placeholder();
+void Test_Snapshot_Roundtrip();
+void Test_Snapshot_RejectsVersion();
+void Test_Snapshot_RejectsChecksum();
+void Test_Snapshot_RejectsBadContent();
+void Test_Snapshot_RejectsDeadHand();
+void Test_Snapshot_FailedLoadKeepsState();
 void Test_Adventure_Placeholder();
 void Test_Protocol_Placeholder();
 
@@ -37,7 +42,12 @@ int main() {
         {"turn:guard-shield", Test_Turn_GuardStartShield},
         {"turn:rejected-keeps-state", Test_Turn_RejectedKeepsState},
         {"turn:enemy-acts", Test_Turn_EnemyActsAfterRound},
-        {"snapshot", Test_Snapshot_Placeholder},
+        {"snapshot", Test_Snapshot_Roundtrip},
+        {"snapshot.version", Test_Snapshot_RejectsVersion},
+        {"snapshot.checksum", Test_Snapshot_RejectsChecksum},
+        {"snapshot.content", Test_Snapshot_RejectsBadContent},
+        {"snapshot.dead-hand", Test_Snapshot_RejectsDeadHand},
+        {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
         {"adventure", Test_Adventure_Placeholder},
         {"protocol", Test_Protocol_Placeholder},
         {"content", Test_Content_Validate},

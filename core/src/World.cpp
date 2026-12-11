@@ -155,6 +155,114 @@ bool TargetAllowed(const BattleState& state, const CardDef& card, ActorId target
     return true;
 }
 
+bool ValidCards(const CardId* cards, std::uint16_t count) {
+    for (std::uint16_t i = 0; i < count; ++i) {
+        if (cards[i] >= kCardCount) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 角色状态的通用校验：上限、状态层数、牌堆计数与内容引用、§3.5 不变量。
+bool ValidActorState(const ActorState& actor) {
+    if (actor.maxHp <= 0 || actor.hp > actor.maxHp) {
+        return false;
+    }
+    if (actor.energy < 0) {
+        return false;
+    }
+    if (actor.shield < 0 || actor.shield > kMaxShield) {
+        return false;
+    }
+    if (actor.atkPhys < 0 || actor.atkMagic < 0) {
+        return false;
+    }
+    for (std::uint8_t i = 0; i < kStatusCount; ++i) {
+        const std::int16_t layers = actor.status[i].layers;
+        if (layers < 0 || layers > kMaxStatusLayers) {
+            return false;
+        }
+        if (static_cast<std::uint8_t>(actor.status[i].id) != i) {
+            return false;
+        }
+    }
+    if (actor.handCount > kMaxHand || actor.drawCount > kMaxDeck ||
+        actor.discardCount > kMaxDeck) {
+        return false;
+    }
+    if (static_cast<std::uint32_t>(actor.handCount) + actor.drawCount + actor.discardCount >
+        kMaxDeck) {
+        return false;
+    }
+    if (!ValidCards(actor.hand, actor.handCount) || !ValidCards(actor.draw, actor.drawCount) ||
+        !ValidCards(actor.discard, actor.discardCount)) {
+        return false;
+    }
+    if (actor.relicCount > kMaxRelics) {
+        return false;
+    }
+    for (std::uint8_t i = 0; i < actor.relicCount; ++i) {
+        if (actor.relics[i] >= kRelicCount) {
+            return false;
+        }
+    }
+    // §3.5 第 3 条：hp <= 0 的角色手牌必须为空
+    if (actor.hp <= 0 && actor.handCount != 0) {
+        return false;
+    }
+    return true;
+}
+
+bool ValidPlayerSlot(const BattleState& state, ActorId slot) {
+    const ActorState& actor = state.actors[slot];
+    if (actor.kind != ActorKind::Player || actor.characterId >= kCharacterCount) {
+        return false;
+    }
+    return ValidActorState(actor);
+}
+
+bool ValidEnemySlot(const BattleState& state, ActorId slot) {
+    const ActorState& actor = state.actors[slot];
+    if (actor.kind != ActorKind::Enemy || actor.enemyId >= kEnemyCount) {
+        return false;
+    }
+    if (actor.intent >= kIntentCount) {
+        return false;
+    }
+    return ValidActorState(actor);
+}
+
+// Load 的结构校验（docs/01 §7）：数量、槽位、内容引用全部合法才算过。
+bool ValidState(const BattleState& state) {
+    if (state.playerCount < 1 || state.playerCount > 2) {
+        return false;
+    }
+    if (state.enemyCount < 1 || state.enemyCount > kMaxEnemies) {
+        return false;
+    }
+    if (state.actorCount != static_cast<std::uint8_t>(state.playerCount + state.enemyCount)) {
+        return false;
+    }
+    if (static_cast<std::uint8_t>(state.phase) > static_cast<std::uint8_t>(Phase::BattleOver)) {
+        return false;
+    }
+    if (static_cast<std::uint8_t>(state.outcome) > static_cast<std::uint8_t>(Outcome::Defeat)) {
+        return false;
+    }
+    for (std::uint8_t i = 0; i < state.playerCount; ++i) {
+        if (!ValidPlayerSlot(state, static_cast<ActorId>(kPlayerActorBase + i))) {
+            return false;
+        }
+    }
+    for (std::uint8_t i = 0; i < state.enemyCount; ++i) {
+        if (!ValidEnemySlot(state, static_cast<ActorId>(kEnemyActorBase + i))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 World World::Create(const BattleConfig& cfg, std::uint32_t seed) {
@@ -298,9 +406,20 @@ Snapshot World::Save() const {
     return snapshot;
 }
 
-bool World::Load(const Snapshot&) {
-    // TODO: 版本 / checksum / count / 内容引用全判过再赋值（docs/01 §7）。
-    return false;
+bool World::Load(const Snapshot& snapshot) {
+    // 先全部校验到局部，全过才赋值：失败不改原状态（docs/01 §7）。
+    if (snapshot.version != kSnapshotVersion) {
+        return false;
+    }
+    if (snapshot.checksum != Checksum(snapshot.state)) {
+        return false;
+    }
+    if (!ValidState(snapshot.state)) {
+        return false;
+    }
+    state_ = snapshot.state;
+    valid_ = true;
+    return true;
 }
 
 }  // namespace core
