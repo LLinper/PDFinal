@@ -182,6 +182,15 @@ void Test_DamagePreview_Basic() {
     CHECK(preview.shieldAbsorbed == 0);
     CHECK(preview.hpLost == 10);
     CHECK(!preview.lethal);
+
+    // 用同一张牌和同一个目标做对照，唯一变化是施放者付不起费用。
+    // 前面的正向断言也防止 DamageResolver 的空实现让负向断言假绿。
+    core::Snapshot snapshot = world.Save();
+    snapshot.state.actors[0].energy = 0;
+    snapshot.checksum = core::SnapshotChecksum(snapshot.state);
+    core::World unaffordable;
+    CHECK(unaffordable.Load(snapshot));
+    CHECK(!unaffordable.PreviewDamage(0, 0, kEnemyActorBase).valid);
 }
 
 // 敌人 5 盾：10 点里 5 点被盾吃掉，血只掉 5。
@@ -380,7 +389,7 @@ void Test_Preview_EnergyCap() {
     CHECK(preview.valid);
 }
 
-// 出不起费的牌根本出不了，两个预览都必须报"无效"，不能报收益/伤害
+// 出不起费的蓄能牌不应报告支援收益；同一张牌能支付时仍可预览。
 // （复核意见 6：能量不足时「蓄能」原本照样显示"回 2"）。
 void Test_Preview_Unaffordable() {
     const core::World world = CraftWorld(MakeConfig(1), 77, [](core::BattleState& state) {
@@ -391,5 +400,8 @@ void Test_Preview_Unaffordable() {
     CHECK(!support.valid);
     CHECK(support.energy == 0);
 
-    CHECK(!world.PreviewDamage(0, 0, kEnemyActorBase).valid);  // 打击：1 费，能量 0
+    const core::World affordable = core::World::Create(MakeConfig(1), 77);
+    const core::SupportPreview available = affordable.PreviewSupport(0, 5, core::kNoActor, 0);
+    CHECK(available.valid);
+    CHECK(available.energy == 2);
 }
