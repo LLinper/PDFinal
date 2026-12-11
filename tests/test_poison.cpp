@@ -126,3 +126,50 @@ void Test_Poison_PlayerDiesFromPoison() {
     CHECK(after.phase == Phase::BattleOver);
     CHECK(Layers(after.actors[0], StatusId::Regen) == 1);  // 没有被消耗
 }
+
+
+// 中毒掉血的伤害事件字段：amount = shieldAbsorbed + hpLost（01 §5 恒等式）。
+void Test_Event_DamageFields() {
+    const core::World world = CraftWorld(MakeConfig(1), 47, [](core::BattleState& state) {
+        SetStatus(state.actors[0], StatusId::Poison, 2);
+        state.actors[0].shield = 5;
+    });
+
+    core::World playing = world;
+    const core::StepResult result = playing.Step(EndTurn(0));
+    CHECK(result.code == StepCode::Ok);
+
+    bool found = false;
+    for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+        const core::Event& event = result.events[i];
+        if (event.type != core::EventType::Damage || event.target != 0) {
+            continue;
+        }
+        found = true;
+        CHECK(event.amount == 4);
+        CHECK(event.shieldAbsorbed == 4);
+        CHECK(event.hpLost == 0);
+        CHECK(event.shieldAbsorbed + event.hpLost == event.amount);
+    }
+    CHECK(found);
+}
+
+// 玩家被毒死时要发 ActorDowned（表现层靠它播倒下动画）。
+void Test_Event_ActorDowned() {
+    const core::World world = CraftWorld(MakeConfig(1), 48, [](core::BattleState& state) {
+        state.actors[0].hp = 3;
+        SetStatus(state.actors[0], StatusId::Poison, 2);
+    });
+
+    core::World playing = world;
+    const core::StepResult result = playing.Step(EndTurn(0));
+
+    bool downed = false;
+    for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+        const core::Event& event = result.events[i];
+        if (event.type == core::EventType::ActorDowned && event.target == 0) {
+            downed = true;
+        }
+    }
+    CHECK(downed);
+}

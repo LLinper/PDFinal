@@ -1,8 +1,7 @@
-// test_turn.cpp —— 回合推进与终局（战斗核心的验收用例，先红后绿）
+// test_turn.cpp —— 回合推进、终局、错误码优先级与敌人意图（A 的验收用例）
 //
-// 规则来源：docs/01 §3.3 / §3.4、docs/02 §2.1；敌人数值见 docs/07。
-// 现在 core 还是空实现，这些用例应当**先失败**；TurnEngine / EnemyAI / World::Step
-// 写完后转绿。失败不是测试写错，是实现还没写。
+// 规则来源：docs/01 §3.3 / §3.4 / §4、docs/02 §2.1 / §2.8。
+// 建局与"人工局面"走 TestHelpers.h：Create → Save → 改 → 重算 checksum → Load。
 
 #include <cstring>
 
@@ -14,6 +13,7 @@
 namespace {
 
 using namespace core;
+using namespace tests;
 
 Command EndTurn(ActorId actor) {
     Command cmd{};
@@ -34,34 +34,6 @@ Command PlayCard(ActorId actor, std::uint8_t handIndex, ActorId target) {
     Command cmd = PlayCard(actor, handIndex);
     cmd.target = target;
     return cmd;
-}
-
-// 1～2 名玩家 + 1 个敌人的最小战斗。
-// 牌组直接取角色表的 starterDeck，避免测试里硬编码卡牌 ID；不带遗物，排除干扰。
-BattleConfig MakeConfig(std::uint8_t playerCount, std::uint16_t enemyId = 0,
-                        std::uint8_t firstCharacter = 0) {
-    BattleConfig cfg{};
-    cfg.playerCount = playerCount;
-    cfg.enemyCount = 1;
-    cfg.enemyIds[0] = enemyId;
-
-    for (std::uint8_t i = 0; i < playerCount; ++i) {
-        const std::uint8_t cid = static_cast<std::uint8_t>(firstCharacter + i);
-        cfg.players[i].characterId = cid;
-        cfg.players[i].hp = 0;  // 0 = 用角色表 maxHp
-        if (cid < kCharacterCount) {
-            const CharacterDef& def = kCharacters[cid];
-            cfg.players[i].deckCount = def.starterCount;
-            for (std::uint8_t k = 0; k < def.starterCount; ++k) {
-                cfg.players[i].deck[k] = def.starterDeck[k];
-            }
-        }
-    }
-    return cfg;
-}
-
-bool SameState(const BattleState& left, const BattleState& right) {
-    return std::memcmp(&left, &right, sizeof(BattleState)) == 0;
 }
 
 }  // namespace
@@ -319,4 +291,67 @@ void Test_Step_TargetInvalid() {
     CHECK(playing.Step(PlayCard(0, 0, kNoActor)).code == StepCode::TargetInvalid);
     CHECK(playing.Step(PlayCard(0, 0, 0)).code == StepCode::TargetInvalid);
     CHECK(playing.Save().checksum == world.Save().checksum);  // 被拒的都不改状态
+}
+
+// --- 终局判定与敌人选目标 -----------------------------------------------------
+
+// 最后一个敌人倒下就胜利：敌人血为 0 的局面下推一轮，SettleOutcome 直接判 Victory。
+void Test_Outcome_Victory() {
+    const World world = tests::CraftWorld(MakeConfig(1), 91, [](BattleState& state) {
+        state.actors[kEnemyActorBase].hp = 0;
+    });
+    World playing = world;
+    CHECK(playing.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(playing.State().outcome == Outcome::Victory);
+    CHECK(playing.State().phase == Phase::BattleOver);
+}
+
+// 敌人选目标只从存活玩家中挑：0 号倒下时选 1 号。
+void Test_Enemy_SkipsDeadPlayer() {
+    const World world = tests::CraftWorld(MakeConfig(2, 0, 0), 92, [](BattleState& state) {
+        state.actors[0].hp = 0;
+        state.actors[0].hasEndedTurn = true;
+    });
+    CHECK(world.State().actors[kEnemyActorBase].intentTarget == 0);  // 建局时 0 号还活着
+
+    World playing = world;
+    CHECK(playing.Step(EndTurn(1)).code == StepCode::Ok);
+    CHECK(playing.State().actors[kEnemyActorBase].intentTarget == 1);
+}
+
+// 敌人的加盾招式（E00 第 2 招「戒备」+8 盾）：不需要伤害八步也能验证执行链路。
+void Test_Enemy_ShieldAction() {
+    World world = World::Create(MakeConfig(1, 0), 93);
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);   // 第 1 轮：执行直击，换成「戒备」
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);   // 第 2 轮：执行「戒备」
+
+    CHECK(world.State().actors[kEnemyActorBase].shield == 8);
+    CHECK(world.State().actors[kEnemyActorBase].intent == kEnemies[0].intents[2]);
+}
+
+// 一轮 Step 的阶段事件：PlayerEnd → EnemyTurn → PlayerStart → PlayerAction（01 §3.3）。
+void Test_Event_RoundPhases() {
+    World world = World::Create(MakeConfig(1), 94);
+    const StepResult result = world.Step(EndTurn(0));
+    CHECK(result.code == StepCode::Ok);
+
+    bool enemyTurn = false;
+    bool playerStart = false;
+    bool playerAction = false;
+    bool energyReset = false;
+    for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+        const Event& event = result.events[i];
+        if (event.type == EventType::PhaseChanged) {
+            enemyTurn = enemyTurn || event.phase == Phase::EnemyTurn;
+            playerStart = playerStart || event.phase == Phase::PlayerStart;
+            playerAction = playerAction || event.phase == Phase::PlayerAction;
+        }
+        if (event.type == EventType::EnergyChanged && event.target == 0 && event.index == 3) {
+            energyReset = true;
+        }
+    }
+    CHECK(enemyTurn);
+    CHECK(playerStart);
+    CHECK(playerAction);
+    CHECK(energyReset);
 }

@@ -227,3 +227,110 @@ void Test_DamagePreview_InvalidCases() {
 }
 
 
+
+
+// --- 多目标展开（TargetKind: AllEnemies / AllAllies / SingleAlly） ------------
+
+// 毒雾：对全体敌人上 1 层中毒（伤害那半等 DamageResolver）。
+void Test_Effect_PoisonAllEnemies() {
+    const core::BattleConfig cfg = [] {
+        core::BattleConfig made = MakeConfig(1, 0, 1 /*法师*/);
+        made.enemyCount = 2;
+        made.enemyIds[1] = 1;
+        return made;
+    }();
+    const core::World world = CraftWorld(cfg, 71, [](core::BattleState& state) {
+        GiveHandCard(state, 0, 10);  // 毒雾：2 费，全体敌人中毒 1
+    });
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, core::kNoActor)).code == StepCode::Ok);
+
+    const core::BattleState& after = playing.State();
+    CHECK(after.actorCount == 3);
+    CHECK(Layers(after.actors[kEnemyActorBase], StatusId::Poison) == 1);
+    CHECK(Layers(after.actors[static_cast<core::ActorId>(kEnemyActorBase + 1)], StatusId::Poison) == 1);
+    CHECK(after.actors[0].energy == 1);
+}
+
+// 群愈：对全体己方治疗 4 + 修女 2 = 每个人回 6。
+void Test_Effect_HealAllAllies() {
+    const core::World world = CraftWorld(MakeConfig(2, 0, 2 /*修女 + 守卫*/), 72,
+                                         [](core::BattleState& state) {
+                                             state.actors[0].hp = 20;
+                                             state.actors[1].hp = 20;
+                                             GiveHandCard(state, 0, 17);  // 群愈
+                                         });
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, core::kNoActor)).code == StepCode::Ok);
+
+    const core::BattleState& after = playing.State();
+    CHECK(after.actors[0].hp == 26);
+    CHECK(after.actors[1].hp == 26);
+    CHECK(after.actors[0].energy == 1);
+}
+
+// 护壁：给指定的友方加盾（守卫攻击力 6 × 100% = 6），不是给自己。
+void Test_Effect_ShieldSingleAlly() {
+    const core::World world = CraftWorld(MakeConfig(2, 0, 2 /*修女 + 守卫*/), 73,
+                                         [](core::BattleState& state) { GiveHandCard(state, 1, 25); });
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(1, 0, 0 /*队友*/)).code == StepCode::Ok);
+
+    const core::BattleState& after = playing.State();
+    CHECK(after.actors[0].shield == 6);
+    CHECK(after.actors[1].shield == 3);  // 守卫自己回合开始那 3 点，没被动
+    CHECK(after.actors[1].energy == 2);
+}
+
+// --- 遗物时机：出牌时（连击，id 2） -------------------------------------------
+
+// 每打出一张攻击牌，出牌的人自己 +1 护盾（docs/02 §2.7）。
+void Test_Relic_CardPlayedAttack() {
+    const core::World world = CraftWorld(MakeConfig(1), 81, [](core::BattleState& state) {
+        state.actors[0].relics[0] = 2;  // 连击
+        state.actors[0].relicCount = 1;
+        GiveHandCard(state, 0, 0);      // 战士「打击」是攻击牌
+    });
+    CHECK(world.State().actors[0].shield == 0);
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, kEnemyActorBase)).code == StepCode::Ok);
+    CHECK(playing.State().actors[0].shield == 1);
+}
+
+// 非攻击牌不触发连击。
+void Test_Relic_CardPlayedNotAttack() {
+    const core::World world = CraftWorld(MakeConfig(1), 82, [](core::BattleState& state) {
+        state.actors[0].relics[0] = 2;  // 连击
+        state.actors[0].relicCount = 1;
+        GiveHandCard(state, 0, 5);      // 蓄能：不是攻击牌
+    });
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, core::kNoActor)).code == StepCode::Ok);
+    CHECK(playing.State().actors[0].shield == 0);
+}
+
+// 出牌要发一条 CardMoved（手牌 → 弃牌堆），表现层靠它播飞牌动画。
+void Test_Event_CardMoved() {
+    const core::World world = CraftWorld(MakeConfig(1), 83, [](core::BattleState& state) {
+        GiveHandCard(state, 0, 5);  // 蓄能
+    });
+
+    core::World playing = world;
+    const core::StepResult result = playing.Step(PlayCard(0, 0, core::kNoActor));
+    CHECK(result.code == StepCode::Ok);
+
+    bool moved = false;
+    for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+        const core::Event& event = result.events[i];
+        if (event.type == core::EventType::CardMoved && event.movedToDiscard &&
+            event.card == 5) {
+            moved = true;
+        }
+    }
+    CHECK(moved);
+}

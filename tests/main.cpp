@@ -9,6 +9,14 @@ void Test_Effect_Energy();
 void Test_Effect_Poison();
 void Test_Effect_HealBelowHalf();
 void Test_Effect_HealIgnoredAtFullHp();
+void Test_Effect_PoisonAllEnemies();
+void Test_Effect_HealAllAllies();
+void Test_Effect_ShieldSingleAlly();
+void Test_Relic_CardPlayedAttack();
+void Test_Relic_CardPlayedNotAttack();
+void Test_Event_CardMoved();
+void Test_Event_DamageFields();
+void Test_Event_ActorDowned();
 void Test_Preview_Heal();
 void Test_Preview_HealIgnoredAtFullHp();
 void Test_Preview_Shield();
@@ -42,6 +50,10 @@ void Test_Enemy_IntentAtStart();
 void Test_Enemy_IntentNextRound();
 void Test_Enemy_IntentWraps();
 void Test_Enemy_PhaseTwo();
+void Test_Enemy_SkipsDeadPlayer();
+void Test_Outcome_Victory();
+void Test_Enemy_ShieldAction();
+void Test_Event_RoundPhases();
 void Test_Step_IllegalPhase();
 void Test_Step_BattleOver();
 void Test_Step_NotYourTurn();
@@ -71,6 +83,14 @@ int main() {
         {"card:poison", Test_Effect_Poison},
         {"card:heal", Test_Effect_HealBelowHalf},
         {"card:heal-full", Test_Effect_HealIgnoredAtFullHp},
+        {"card:poison-all", Test_Effect_PoisonAllEnemies},
+        {"card:heal-allies", Test_Effect_HealAllAllies},
+        {"card:shield-ally", Test_Effect_ShieldSingleAlly},
+        {"relic:card-played", Test_Relic_CardPlayedAttack},
+        {"relic:card-played-not-attack", Test_Relic_CardPlayedNotAttack},
+        {"event:card-moved", Test_Event_CardMoved},
+        {"event:damage-fields", Test_Event_DamageFields},
+        {"event:actor-downed", Test_Event_ActorDowned},
         {"preview:heal", Test_Preview_Heal},
         {"preview:heal-full", Test_Preview_HealIgnoredAtFullHp},
         {"preview:shield", Test_Preview_Shield},
@@ -104,6 +124,10 @@ int main() {
         {"enemy:intent-next", Test_Enemy_IntentNextRound},
         {"enemy:intent-wraps", Test_Enemy_IntentWraps},
         {"enemy:phase-two", Test_Enemy_PhaseTwo},
+        {"enemy:skips-dead", Test_Enemy_SkipsDeadPlayer},
+        {"outcome:victory", Test_Outcome_Victory},
+        {"enemy:shield-action", Test_Enemy_ShieldAction},
+        {"event:round-phases", Test_Event_RoundPhases},
         {"step:illegal-phase", Test_Step_IllegalPhase},
         {"step:battle-over", Test_Step_BattleOver},
         {"step:not-your-turn", Test_Step_NotYourTurn},

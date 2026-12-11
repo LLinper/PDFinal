@@ -394,6 +394,30 @@ StepResult World::Step(const Command& cmd) {
         }
     }
 
+    // 「出牌时」遗物：每打出一张攻击牌，出牌的人自己 +1 护盾（docs/02 §2.7）。
+    // 战斗已经判出结果就不再触发（§3.4 判出结果立即停）。
+    if (state_.outcome == Outcome::Ongoing && IsAttackCard(card)) {
+        ActorId relicTargets[kMaxActors]{};
+        for (std::uint8_t r = 0; r < actor.relicCount; ++r) {
+            const RelicId relicId = actor.relics[r];
+            if (relicId >= kRelicCount) {
+                continue;
+            }
+            const RelicDef& relic = kRelics[relicId];
+            if (relic.timing != RelicTiming::CardPlayed) {
+                continue;
+            }
+            const std::uint8_t count =
+                ExpandTargets(state_, cmd.actor, relic.effect.target, kNoActor, relicTargets);
+            for (std::uint8_t t = 0; t < count; ++t) {
+                EffectResolver::Apply(state_, cmd.actor, relicTargets[t], relic.effect, result);
+                if (state_.outcome != Outcome::Ongoing) {
+                    break;
+                }
+            }
+        }
+    }
+
     DeckOps::DiscardCard(state_.actors[cmd.actor], cmd.handIndex);
     if (Event* event = Emit(result, EventType::CardMoved, cmd.actor, cmd.actor)) {
         event->card = cardId;
