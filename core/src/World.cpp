@@ -26,10 +26,6 @@ std::uint32_t Checksum(const BattleState& state) {
     return hash;
 }
 
-bool IsAlive(const BattleState& state, ActorId actor) {
-    return actor < state.actorCount && state.actors[actor].hp > 0;
-}
-
 bool IsPlayerSide(const BattleState& state, ActorId actor) {
     return actor < state.playerCount;
 }
@@ -37,6 +33,12 @@ bool IsPlayerSide(const BattleState& state, ActorId actor) {
 bool IsEnemySide(const BattleState& state, ActorId actor) {
     return actor >= kEnemyActorBase &&
            actor < static_cast<ActorId>(kEnemyActorBase + state.enemyCount);
+}
+
+// actorCount 是"数量"不是上界：敌人槽位从 kEnemyActorBase 起，不能拿它当边界。
+bool IsAlive(const BattleState& state, ActorId actor) {
+    return (IsPlayerSide(state, actor) || IsEnemySide(state, actor)) &&
+           state.actors[actor].hp > 0;
 }
 
 // 玩家配置 → ActorState。任何一处引用不存在的内容就返回 false（建局失败）。
@@ -83,6 +85,9 @@ bool FillPlayer(BattleState& state, ActorId slot, const PlayerSetup& setup) {
     actor.hp = hp;
     actor.atkPhys = character.atkPhys;
     actor.atkMagic = character.atkMagic;
+    for (std::uint8_t i = 0; i < kStatusCount; ++i) {
+        actor.status[i].id = static_cast<StatusId>(i);  // id 与下标对齐，层数留给效果上
+    }
     for (std::uint16_t i = 0; i < setup.deckCount; ++i) {
         actor.draw[i] = setup.deck[i];
     }
@@ -114,6 +119,9 @@ bool FillEnemy(BattleState& state, ActorId slot, std::uint16_t enemyId) {
     actor.hp = enemy.maxHp;
     actor.intent = 0;              // 第一招由第一个 PlayerStart 的 EnemyAI 填
     actor.intentTarget = kNoActor;
+    for (std::uint8_t i = 0; i < kStatusCount; ++i) {
+        actor.status[i].id = static_cast<StatusId>(i);
+    }
     return true;
 }
 
@@ -230,11 +238,9 @@ StepResult World::Step(const Command& cmd) {
     }
 
     if (cmd.verb == Verb::EndTurn) {
-        // ③ 只结算点结束的这个人，然后立刻回 PlayerAction，另一个人继续出牌。
-        // 标记放在这里，理由是"Step 知道是谁点的结束"；中毒 / 脆弱 / Regen /
-        // 遗物 / 弃牌在 TurnEngine，见 TODO 注释。
-        state_.actors[cmd.actor].hasEndedTurn = true;
-        state_.phase = Phase::PlayerEnd;
+        // ③ 只结算点结束的这个人（中毒 / 脆弱 / Regen / 遗物 / 弃牌 / 标记），
+        //    然后由 Advance 决定是回 PlayerAction 还是进 EnemyTurn。
+        TurnEngine::EndPlayerTurn(state_, cmd.actor, result);
         TurnEngine::Advance(state_, result);
         return result;
     }

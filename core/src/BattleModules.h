@@ -101,6 +101,16 @@ public:
     // 一次 Step 可能连跨多个阶段；阶段边界发 PhaseChanged。
     // 每个"玩家各自结束"的结算（中毒、Regen、回合结束遗物）都在这里做。
     static void Advance(BattleState&, StepResult&);
+
+    // ③ 只结算点结束的这一个人：中毒 → 脆弱 −1 → Regen →「回合结束」遗物
+    //    → 弃掉手牌 → 标记已结束，然后把 phase 置为 PlayerEnd 交给 Advance。
+    // 与 Advance 分开是因为"谁点的结束"只有 Step 知道。
+    static void EndPlayerTurn(BattleState&, ActorId player, StepResult&);
+
+    // 死亡与终局判定（docs/01 §3.4）：存活玩家为 0 → Defeat；敌人为 0 → Victory；
+    // 同时成立按 Defeat。返回 true = 战斗已经结束，调用方必须立即停。
+    // 每个原子效果结算完都要调一次。
+    static bool SettleOutcome(BattleState&, StepResult&);
 };
 
 // ---------------------------------------------------------------------------
