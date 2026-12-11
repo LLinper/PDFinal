@@ -403,12 +403,59 @@ StepResult World::Step(const Command& cmd) {
     return result;
 }
 
-CardFace World::CardFaceDamage(ActorId, CardId) const {
-    return {};
+CardFace World::CardFaceDamage(ActorId attacker, CardId card) const {
+    CardFace face;
+    if (!valid_ || card >= kCardCount || !Alive(state_, attacker)) {
+        return face;
+    }
+    const CardDef& def = kCards[card];
+    for (std::uint8_t i = 0; i < def.effectCount; ++i) {
+        if (def.effects[i].verb != EffectVerb::Damage) {
+            continue;
+        }
+        // 第 1、2 步与目标无关：占位目标传施放者自己，走的还是同一个 Compute，
+        // 不另写一份"卡面算法"（docs/01 §6.2 第一条红线）。
+        const DamageResult result =
+            DamageResolver::Compute(state_.actors[attacker], state_.actors[attacker],
+                                    def.effects[i]);
+        if (result.valid) {
+            face.base = result.base;
+            face.bonus = result.bonus;
+        }
+        break;  // 一张牌只报第一条伤害效果
+    }
+    return face;
 }
 
-DamagePreview World::PreviewDamage(ActorId, CardId, ActorId) const {
-    return {};
+DamagePreview World::PreviewDamage(ActorId attacker, CardId card, ActorId target) const {
+    DamagePreview preview;
+    if (!valid_ || card >= kCardCount) {
+        return preview;
+    }
+    // valid = false 的四种情况（docs/01 §6.2）：施放者已倒下、目标已倒下、
+    // 同阵营、这张牌本来就不是伤害牌。
+    if (!Alive(state_, attacker) || !Alive(state_, target) || SameSide(state_, attacker, target)) {
+        return preview;
+    }
+    const CardDef& def = kCards[card];
+    for (std::uint8_t i = 0; i < def.effectCount; ++i) {
+        if (def.effects[i].verb != EffectVerb::Damage) {
+            continue;
+        }
+        const DamageResult result = DamageResolver::Compute(state_.actors[attacker],
+                                                            state_.actors[target],
+                                                            def.effects[i]);
+        if (!result.valid) {
+            return preview;
+        }
+        preview.valid = true;
+        preview.total = result.amount;
+        preview.shieldAbsorbed = result.shieldAbsorbed;
+        preview.hpLost = result.hpLost;
+        preview.lethal = result.lethal;
+        return preview;  // 群伤牌只报"对 target 这一个目标"的结果
+    }
+    return preview;
 }
 
 SupportPreview World::PreviewSupport(ActorId caster, CardId card, ActorId target,
@@ -416,7 +463,38 @@ SupportPreview World::PreviewSupport(ActorId caster, CardId card, ActorId target
     if (!valid_ || card >= kCardCount || !Alive(state_, caster)) {
         return {};
     }
-    return EffectResolver::PreviewSupport(state_, caster, kCards[card], target, beneficiary);
+    const CardDef& def = kCards[card];
+
+    // 这张牌的伤害部分如果当场结束战斗，同一张牌后面的支援效果不再执行，
+    // 预览也要给 valid = false（docs/01 §6.2）。用副本模拟，不动真实状态。
+    bool hasDamage = false;
+    for (std::uint8_t i = 0; i < def.effectCount; ++i) {
+        if (def.effects[i].verb == EffectVerb::Damage) {
+            hasDamage = true;
+            break;
+        }
+    }
+    if (hasDamage) {
+        World predicted = *this;
+        StepResult scratch{};
+        ActorId targets[kMaxActors]{};
+        for (std::uint8_t i = 0; i < def.effectCount; ++i) {
+            const EffectDef& effect = def.effects[i];
+            if (effect.verb != EffectVerb::Damage) {
+                continue;
+            }
+            const std::uint8_t count =
+                ExpandTargets(predicted.state_, caster, effect.target, target, targets);
+            for (std::uint8_t t = 0; t < count; ++t) {
+                EffectResolver::Apply(predicted.state_, caster, targets[t], effect, scratch,
+                                      def.lifestealPct);
+                if (predicted.state_.outcome != Outcome::Ongoing) {
+                    return {};
+                }
+            }
+        }
+    }
+    return EffectResolver::PreviewSupport(state_, caster, def, target, beneficiary);
 }
 
 const BattleState& World::State() const {

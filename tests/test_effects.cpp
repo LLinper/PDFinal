@@ -145,3 +145,85 @@ void Test_Preview_DamageCardNotSupport() {
     CHECK(!preview.valid);
 }
 
+// --- 卡面与伤害预览（和 Step 里的结算共用 DamageResolver::Compute） ----------
+// 这几条在伤害八步实现之前是红的：Compute 返回 valid = false，
+// 预览与卡面都给 0。不是用例写错。
+
+// 战士「打击」：100% 物攻 = 8，角色自带加伤 +2。
+void Test_CardFace_Strike() {
+    const core::World world = core::World::Create(MakeConfig(1, 0, 0), 62);
+    const core::CardFace face = world.CardFaceDamage(0, 0);
+    CHECK(face.base == 8);
+    CHECK(face.bonus == 2);
+}
+
+// 战士「血袭」：80% 物攻 → 8 × 80 / 100 = 6，加伤同样是 +2。
+void Test_CardFace_ScaledByPct() {
+    const core::World world = core::World::Create(MakeConfig(1, 0, 0), 63);
+    const core::CardFace face = world.CardFaceDamage(0, 4);
+    CHECK(face.base == 6);
+    CHECK(face.bonus == 2);
+}
+
+// 非伤害牌没有卡面数字。
+void Test_CardFace_NotDamageCard() {
+    const core::World world = core::World::Create(MakeConfig(1, 0, 3 /*守卫*/), 64);
+    const core::CardFace face = world.CardFaceDamage(0, 24);
+    CHECK(face.base == 0);
+    CHECK(face.bonus == 0);
+}
+
+// 打击打无盾敌人：8 + 2 = 10 全落在血上，打不倒 75 血的 E00。
+void Test_DamagePreview_Basic() {
+    const core::World world = core::World::Create(MakeConfig(1, 0, 0), 65);
+    const core::DamagePreview preview = world.PreviewDamage(0, 0, kEnemyActorBase);
+    CHECK(preview.valid);
+    CHECK(preview.total == 10);
+    CHECK(preview.shieldAbsorbed == 0);
+    CHECK(preview.hpLost == 10);
+    CHECK(!preview.lethal);
+}
+
+// 敌人 5 盾：10 点里 5 点被盾吃掉，血只掉 5。
+void Test_DamagePreview_Shield() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 0), 66, [](core::BattleState& state) {
+        state.actors[kEnemyActorBase].shield = 5;
+    });
+    const core::DamagePreview preview = world.PreviewDamage(0, 0, kEnemyActorBase);
+    CHECK(preview.valid);
+    CHECK(preview.total == 10);
+    CHECK(preview.shieldAbsorbed == 5);
+    CHECK(preview.hpLost == 5);
+}
+
+// 目标有脆弱：10 × 150% = 15。
+void Test_DamagePreview_Vulnerable() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 0), 67, [](core::BattleState& state) {
+        SetStatus(state.actors[kEnemyActorBase], StatusId::Vulnerable, 1);
+    });
+    const core::DamagePreview preview = world.PreviewDamage(0, 0, kEnemyActorBase);
+    CHECK(preview.valid);
+    CHECK(preview.total == 15);
+    CHECK(preview.hpLost == 15);
+}
+
+// 目标血只剩下 5：这一下会打倒它。
+void Test_DamagePreview_Lethal() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 0), 68, [](core::BattleState& state) {
+        state.actors[kEnemyActorBase].hp = 5;
+    });
+    const core::DamagePreview preview = world.PreviewDamage(0, 0, kEnemyActorBase);
+    CHECK(preview.valid);
+    CHECK(preview.hpLost == 5);
+    CHECK(preview.lethal);
+}
+
+// valid = false 的其余情况：同阵营、不是伤害牌、目标不存在。
+void Test_DamagePreview_InvalidCases() {
+    const core::World world = core::World::Create(MakeConfig(1, 0, 0), 69);
+    CHECK(!world.PreviewDamage(0, 0, 0).valid);                 // 打自己
+    CHECK(!world.PreviewDamage(0, 24, kEnemyActorBase).valid);  // 防御牌
+    CHECK(!world.PreviewDamage(0, 0, 9).valid);                 // 没有这个目标
+}
+
+

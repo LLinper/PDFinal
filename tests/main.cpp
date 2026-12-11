@@ -15,6 +15,14 @@ void Test_Preview_Shield();
 void Test_Preview_Energy();
 void Test_Preview_Draw();
 void Test_Preview_DamageCardNotSupport();
+void Test_CardFace_Strike();
+void Test_CardFace_ScaledByPct();
+void Test_CardFace_NotDamageCard();
+void Test_DamagePreview_Basic();
+void Test_DamagePreview_Shield();
+void Test_DamagePreview_Vulnerable();
+void Test_DamagePreview_Lethal();
+void Test_DamagePreview_InvalidCases();
 void Test_Poison_TickAtEnemyTurn();
 void Test_Poison_ShieldAbsorbs();
 void Test_Poison_VulnerableNoAmplification();
@@ -30,6 +38,10 @@ void Test_Turn_TwoPlayersEndTurn();
 void Test_Turn_GuardStartShield();
 void Test_Turn_RejectedKeepsState();
 void Test_Turn_EnemyActsAfterRound();
+void Test_Enemy_IntentAtStart();
+void Test_Enemy_IntentNextRound();
+void Test_Enemy_IntentWraps();
+void Test_Enemy_PhaseTwo();
 void Test_Snapshot_Roundtrip();
 void Test_Snapshot_RejectsVersion();
 void Test_Snapshot_RejectsChecksum();
@@ -59,6 +71,14 @@ int main() {
         {"preview:energy", Test_Preview_Energy},
         {"preview:draw", Test_Preview_Draw},
         {"preview:damage-not-support", Test_Preview_DamageCardNotSupport},
+        {"cardface:strike", Test_CardFace_Strike},
+        {"cardface:pct", Test_CardFace_ScaledByPct},
+        {"cardface:not-damage", Test_CardFace_NotDamageCard},
+        {"damage-preview:basic", Test_DamagePreview_Basic},
+        {"damage-preview:shield", Test_DamagePreview_Shield},
+        {"damage-preview:vulnerable", Test_DamagePreview_Vulnerable},
+        {"damage-preview:lethal", Test_DamagePreview_Lethal},
+        {"damage-preview:invalid", Test_DamagePreview_InvalidCases},
         {"poison:enemy-turn", Test_Poison_TickAtEnemyTurn},
         {"poison:shield-absorbs", Test_Poison_ShieldAbsorbs},
         {"poison:vulnerable-no-amp", Test_Poison_VulnerableNoAmplification},
@@ -74,6 +94,10 @@ int main() {
         {"turn:guard-shield", Test_Turn_GuardStartShield},
         {"turn:rejected-keeps-state", Test_Turn_RejectedKeepsState},
         {"turn:enemy-acts", Test_Turn_EnemyActsAfterRound},
+        {"enemy:intent-start", Test_Enemy_IntentAtStart},
+        {"enemy:intent-next", Test_Enemy_IntentNextRound},
+        {"enemy:intent-wraps", Test_Enemy_IntentWraps},
+        {"enemy:phase-two", Test_Enemy_PhaseTwo},
         {"snapshot", Test_Snapshot_Roundtrip},
         {"snapshot.version", Test_Snapshot_RejectsVersion},
         {"snapshot.checksum", Test_Snapshot_RejectsChecksum},

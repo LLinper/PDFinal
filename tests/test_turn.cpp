@@ -8,6 +8,7 @@
 
 #include "core/Core.h"
 
+#include "TestHelpers.h"
 #include "TestRunner.h"
 
 namespace {
@@ -209,4 +210,47 @@ void Test_Turn_EnemyActsAfterRound() {
 
     CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
     CHECK(world.State().actors[0].hp == static_cast<std::int16_t>(maxHp - 12));
+}
+
+
+// --- 敌人意图（02 §2.8：固定序列出招、按 phaseHpPct 切第二阶段） ---------------
+
+// 开局就算好第一招：E01 的序列是 3 / 4 / 5，此时是第 0 招。
+void Test_Enemy_IntentAtStart() {
+    const World world = World::Create(MakeConfig(1, 1), 71);
+    CHECK(world.IsValid());
+
+    const BattleState& state = world.State();
+    CHECK(state.actors[kEnemyActorBase].intent == kEnemies[1].intents[0]);
+    CHECK(state.actors[kEnemyActorBase].intentTarget == 0);
+    CHECK(state.actors[kEnemyActorBase].enemyScriptIndex == 1);
+}
+
+// 一轮走完换下一招。
+void Test_Enemy_IntentNextRound() {
+    World world = World::Create(MakeConfig(1, 1), 72);
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.State().actors[kEnemyActorBase].intent == kEnemies[1].intents[1]);
+}
+
+// 序列走完从头循环：三轮之后又回到第 0 招。
+void Test_Enemy_IntentWraps() {
+    World world = World::Create(MakeConfig(1, 1), 73);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    }
+    CHECK(world.State().actors[kEnemyActorBase].intent == kEnemies[1].intents[0]);
+}
+
+// 首领血量掉到 50% 以下切第二阶段，换到第二段招式（intents[3]）。
+void Test_Enemy_PhaseTwo() {
+    const World world = tests::CraftWorld(MakeConfig(1, 2), 74, [](BattleState& state) {
+        state.actors[kEnemyActorBase].hp = 80;  // 180 × 50% = 90 以下
+    });
+    CHECK(!world.State().actors[kEnemyActorBase].enemyPhaseTwo);
+
+    World playing = world;
+    CHECK(playing.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(playing.State().actors[kEnemyActorBase].enemyPhaseTwo);
+    CHECK(playing.State().actors[kEnemyActorBase].intent == kEnemies[2].intents[3]);
 }

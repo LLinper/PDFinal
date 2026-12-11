@@ -112,13 +112,16 @@ void RunPlayerStart(BattleState& state, StepResult& result) {
     for (std::uint8_t i = 0; i < state.playerCount; ++i) {
         StartOnePlayer(state, static_cast<ActorId>(kPlayerActorBase + i), rng, result);
     }
-    // ①.4 所有敌人算出第一招，显示意图（意图要等 EnemyAI）。
+    // ①.4 还没有意图的敌人先算一招：第 1 回合的第一招就在这里出。
+    //       之后每轮的下一招在敌人回合结束（④）就算好了，这里不能重复推进序列。
     for (std::uint8_t i = 0; i < state.enemyCount; ++i) {
         const ActorId enemy = static_cast<ActorId>(kEnemyActorBase + i);
         if (!Alive(state, enemy)) {
             continue;
         }
-        EnemyAI::UpdateIntent(state, enemy, result);
+        if (state.actors[enemy].intentTarget == kNoActor) {
+            EnemyAI::UpdateIntent(state, enemy, result);
+        }
     }
 
     state.rngState = rng.state;
