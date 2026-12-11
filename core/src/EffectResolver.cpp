@@ -164,6 +164,17 @@ SupportPreview EffectResolver::PreviewSupport(const BattleState& state, ActorId 
     const ActorState& who = state.actors[beneficiary];
     const ActorState& from = state.actors[caster];
 
+    // 出牌顺序是「先扣费、再结算效果」（World::Step），所以能量预览的基线也要先扣费：
+    // 满能量时「蓄能」（1 费 +2）实际是 5 → 4 → 5，回 1 点；不扣费会算成回 0，
+    // 把这张牌显示成废牌（审核复核意见 4）。
+    std::int16_t energyCursor =
+        (beneficiary == caster)
+            ? static_cast<std::int16_t>(who.energy - card.cost)
+            : who.energy;
+    if (energyCursor < 0) {
+        energyCursor = 0;
+    }
+
     for (std::uint8_t i = 0; i < card.effectCount; ++i) {
         const EffectDef& effect = card.effects[i];
 
@@ -209,15 +220,15 @@ SupportPreview EffectResolver::PreviewSupport(const BattleState& state, ActorId 
                 break;
             }
             case EffectVerb::Energy: {
-                std::int16_t next = static_cast<std::int16_t>(who.energy + effect.amount);
+                std::int16_t next = static_cast<std::int16_t>(energyCursor + effect.amount);
                 if (next < 0) {
                     next = 0;
                 }
                 if (next > kMaxEnergy) {
                     next = kMaxEnergy;  // 预览与实际结算同一口径
                 }
-                const std::int16_t delta = static_cast<std::int16_t>(next - who.energy);
-                preview.energy = static_cast<std::int16_t>(preview.energy + delta);
+                preview.energy = static_cast<std::int16_t>(preview.energy + (next - energyCursor));
+                energyCursor = next;
                 break;
             }
             case EffectVerb::Draw: {

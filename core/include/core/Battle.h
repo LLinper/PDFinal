@@ -82,6 +82,13 @@ struct Command {
     ActorId      actor = kNoActor;
     std::uint8_t handIndex = 0;
     ActorId      target = kNoActor;
+
+    // 发这条命令时看到的回合号（`World::State().round`），由调用方填。
+    // core 发现它与当前 round 不符就回 `StaleRequest`、不结算——这是"连点结束回合
+    // 在下一回合生效"的防线（docs/01 §4、§13.3）：同一回合内第二次靠
+    // `hasEndedTurn` 挡，跨轮只能靠这个字段。
+    // 0 = 不校验，只给单机表现层与用例用；联机与存档回放必须填真实回合号。
+    std::uint16_t round = 0;
 };
 
 // ---------------------------------------------------------------------------

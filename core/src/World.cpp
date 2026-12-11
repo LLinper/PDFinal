@@ -429,6 +429,14 @@ StepResult World::Step(const Command& cmd) {
         result.code = StepCode::InvalidActor;
         return result;
     }
+    // 过期命令：命令带的是发它时的 round（`Command.round`），轮次已经走了就拒绝。
+    // 这条是"连点结束回合在下一回合生效"的防线（docs/01 §4、§13.3）：
+    // `hasEndedTurn` 只挡同一回合内的第二次，跨轮只能比回合号。
+    // round == 0 表示不校验，只给单机表现层与用例。
+    if (cmd.round != 0 && cmd.round != state_.round) {
+        result.code = StepCode::StaleRequest;
+        return result;
+    }
     if (state_.phase != Phase::PlayerAction) {
         result.code = StepCode::IllegalPhase;
         return result;

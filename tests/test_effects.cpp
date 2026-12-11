@@ -368,13 +368,14 @@ void Test_Effect_EnergyCap() {
     CHECK(playing.State().actors[0].energy == core::kMaxEnergy);  // 5 - 1 + 2 = 6 → 5
 }
 
-// 预览与实际结算同口径：满能量时蓄能的可回能量是 0，所以没有生效的支援效果。
+// 预览与实际结算同口径：满能量时蓄能实际是 5 → 4（扣费）→ 5（截断），只回 1 点。
+// 不扣费会算成回 0，把这张牌显示成废牌（审核复核意见 4）。
 void Test_Preview_EnergyCap() {
     const core::World world = CraftWorld(MakeConfig(1), 76, [](core::BattleState& state) {
         state.actors[0].energy = core::kMaxEnergy;
     });
 
     const core::SupportPreview preview = world.PreviewSupport(0, 5, core::kNoActor, 0);
-    CHECK(preview.energy == 0);
-    CHECK(!preview.valid);
+    CHECK(preview.energy == 1);
+    CHECK(preview.valid);
 }

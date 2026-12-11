@@ -46,6 +46,8 @@ void Test_Turn_InvalidActor();
 void Test_Turn_SingleEndTurn();
 void Test_Turn_DoubleEndTurn();
 void Test_Turn_TwoPlayersEndTurn();
+void Test_Turn_StaleRoundRejected();
+void Test_Turn_CreateShuffles();
 void Test_Turn_GuardStartShield();
 void Test_Turn_RejectedKeepsState();
 void Test_Turn_EnemyActsAfterRound();
@@ -126,6 +128,8 @@ int main() {
         {"turn:single-end", Test_Turn_SingleEndTurn},
         {"turn:double-end", Test_Turn_DoubleEndTurn},
         {"turn:two-players", Test_Turn_TwoPlayersEndTurn},
+        {"turn:stale-round", Test_Turn_StaleRoundRejected},
+        {"turn:create-shuffles", Test_Turn_CreateShuffles},
         {"turn:guard-shield", Test_Turn_GuardStartShield},
         {"turn:rejected-keeps-state", Test_Turn_RejectedKeepsState},
         {"turn:enemy-acts", Test_Turn_EnemyActsAfterRound},

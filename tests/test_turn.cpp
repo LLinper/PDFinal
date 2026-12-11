@@ -386,3 +386,48 @@ void Test_Enemy_RetargetsWhenTargetDies() {
     CHECK(playing.Step(EndTurn(1)).code == StepCode::Ok);
     CHECK(playing.State().actors[kEnemyActorBase].intentTarget == 1);
 }
+
+// --- 复核意见 2：跨轮连点结束回合 ----------------------------------------------
+
+// 命令带 `Command.round`，与当前回合不符就直接 `StaleRequest`、不结算。
+// 同一回合内的第二次由 `hasEndedTurn` 挡（`turn:double-end`），跨轮只能比回合号。
+void Test_Turn_StaleRoundRejected() {
+    World world = World::Create(MakeConfig(1), 91);
+    CHECK(world.IsValid());
+
+    Command end = EndTurn(0);
+    end.round = world.State().round;  // 当前回合，合法
+    CHECK(world.Step(end).code == StepCode::Ok);
+
+    const std::uint16_t nextRound = world.State().round;
+    CHECK(nextRound == static_cast<std::uint16_t>(end.round + 1));
+    CHECK(world.State().phase == Phase::PlayerAction);
+
+    // 迟到的重复命令仍带着旧 round：拒绝，且不能把新回合的回合结束掉
+    CHECK(world.Step(end).code == StepCode::StaleRequest);
+    CHECK(world.State().round == nextRound);
+    CHECK(world.State().phase == Phase::PlayerAction);
+}
+
+// --- 复核意见 5：开战洗抽牌堆 -------------------------------------------------
+
+// 建局必须先洗抽牌堆、再结算第一个 PlayerStart（docs/01 §6.1、§9 用点 2）。
+// 判据不看洗成什么样，只看"牌序不等于配置里的原始顺序"（洗成原序的概率 1/10!）。
+// 这条现在是红的：`DeckOps::ShuffleDraw` 是空桩，等牌堆模块落地自动转绿。
+void Test_Turn_CreateShuffles() {
+    const BattleConfig cfg = MakeConfig(1);
+    const World world = World::Create(cfg, 92);
+    CHECK(world.IsValid());
+
+    const ActorState& player = world.State().actors[kPlayerActorBase];
+    CHECK(player.drawCount > 0);
+
+    bool sameAsConfigured = true;
+    for (std::uint16_t i = 0; i < player.drawCount && i < cfg.players[0].deckCount; ++i) {
+        if (player.draw[i] != cfg.players[0].deck[i]) {
+            sameAsConfigured = false;
+            break;
+        }
+    }
+    CHECK(!sameAsConfigured);
+}
