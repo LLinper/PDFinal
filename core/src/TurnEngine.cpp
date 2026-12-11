@@ -3,7 +3,7 @@
 // 本轮范围：① PlayerStart 全套（全队清盾 → 「战斗开始」遗物 → 逐个玩家回合开始
 //           → 敌人刷新意图）+ ③ PlayerEnd 的阶段骨架。
 // 未写：PlayerEnd 的具体结算（中毒 / 脆弱 / Regen / 遗物 / 弃牌）、EnemyTurn、
-//       轮次切换、每个原子效果后的终局判定 —— 见各处 TODO(A2b)。
+//       轮次切换、每个原子效果后的终局判定 —— 见各处 TODO 注释。
 //
 // 规则来源：docs/02 §2.1、docs/01 §3.3。
 #include "BattleModules.h"
@@ -124,7 +124,7 @@ void StartOnePlayer(BattleState& state, ActorId index, Rng& rng, StepResult& res
         event->index = static_cast<std::uint8_t>(actor.energy);  // index = 能量剩余
     }
 
-    // TODO(B2-b)：DeckOps::Draw 现在是空桩（返回 0），手牌还是 0 张。
+    // TODO: DeckOps::Draw 现在是空桩（返回 0），手牌还是 0 张。
     //             抽牌逻辑归 B，这里只按冻结的签名调用，B 落地后自动生效。
     const std::uint8_t handBefore = actor.handCount;
     const std::uint8_t drawn = DeckOps::Draw(actor, rng, kStartHand);
@@ -166,7 +166,7 @@ void RunPlayerStart(BattleState& state, StepResult& result) {
 }
 
 // ③ PlayerEnd 的阶段骨架。
-// TODO(A2b)：中毒 → 脆弱 −1 → Regen「回合结束」遗物 → 弃掉手牌，
+// TODO: 中毒 → 脆弱 −1 → Regen「回合结束」遗物 → 弃掉手牌，
 //             以及「所有存活玩家都结束了 → EnemyTurn」。这两段要一起写，
 //             否则会推进到没人能继续枚举的阶段。
 void RunPlayerEnd(BattleState& state, StepResult& result) {
@@ -191,7 +191,7 @@ void TurnEngine::Advance(BattleState& state, StepResult& result) {
         case Phase::EnemyTurn:
         case Phase::BattleOver:
         default:
-            break;  // EnemyTurn 与轮次切换随 TODO(A2b) 一起写
+            break;  // EnemyTurn 与轮次切换一起写
     }
 }
 

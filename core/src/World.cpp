@@ -5,7 +5,7 @@
 //   - Create：玩家 / 敌人入局 + 建局校验 + 结算第一个 PlayerStart（建完就能出牌）；
 //   - Step  ：docs/01 §4 的七级错误码校验 + 事务性（先判完再改状态）；
 //   - Save  ：FNV-1a 32 校验和。
-// 未写：出牌结算（EffectResolver）、Load 的恢复校验，见 TODO(A2b)。
+// 未写：出牌结算（EffectResolver）、Load 的恢复校验，见各处 TODO 注释。
 #include "core/Core.h"
 
 #include <cstddef>
@@ -232,7 +232,7 @@ StepResult World::Step(const Command& cmd) {
     if (cmd.verb == Verb::EndTurn) {
         // ③ 只结算点结束的这个人，然后立刻回 PlayerAction，另一个人继续出牌。
         // 标记放在这里，理由是"Step 知道是谁点的结束"；中毒 / 脆弱 / Regen /
-        // 遗物 / 弃牌在 TurnEngine，见 TODO(A2b)。
+        // 遗物 / 弃牌在 TurnEngine，见 TODO 注释。
         state_.actors[cmd.actor].hasEndedTurn = true;
         state_.phase = Phase::PlayerEnd;
         TurnEngine::Advance(state_, result);
@@ -262,7 +262,7 @@ StepResult World::Step(const Command& cmd) {
         return result;
     }
 
-    // TODO(A2b)：校验通过后的出牌结算（EffectResolver.Apply + DeckOps::DiscardCard
+    // TODO: 校验通过后的出牌结算（EffectResolver.Apply + DeckOps::DiscardCard
     //            + 能量扣除）。结算没写，这里不假装成功。
     result.code = StepCode::InternalError;
     return result;
@@ -293,7 +293,7 @@ Snapshot World::Save() const {
 }
 
 bool World::Load(const Snapshot&) {
-    // TODO(A2b)：版本 / checksum / count / 内容引用全判过再赋值（docs/01 §7）。
+    // TODO: 版本 / checksum / count / 内容引用全判过再赋值（docs/01 §7）。
     return false;
 }
 
