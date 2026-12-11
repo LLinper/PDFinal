@@ -1,18 +1,271 @@
+// World.cpp —— 战斗入口的编排：建局、命令校验、快照
+//
+// 写状态只有三处：Create（建初始局面）、Step（正常战斗）、Load（恢复）。
+// 本轮范围：
+//   - Create：玩家 / 敌人入局 + 建局校验 + 结算第一个 PlayerStart（建完就能出牌）；
+//   - Step  ：docs/01 §4 的七级错误码校验 + 事务性（先判完再改状态）；
+//   - Save  ：FNV-1a 32 校验和。
+// 未写：出牌结算（EffectResolver）、Load 的恢复校验，见 TODO(A2b)。
 #include "core/Core.h"
 
-namespace core {
+#include <cstddef>
 
-// A placeholder world stays invalid until battle initialization is implemented.
-World World::Create(const BattleConfig&, std::uint32_t) {
-    return {};
+#include "BattleModules.h"
+
+namespace core {
+namespace {
+
+// FNV-1a 32，覆盖整个 BattleState 的字节（docs/01 §7、§13.4）。
+std::uint32_t Checksum(const BattleState& state) {
+    const auto* bytes = reinterpret_cast<const unsigned char*>(&state);
+    std::uint32_t hash = 2166136261u;
+    for (std::size_t i = 0; i < sizeof(BattleState); ++i) {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+bool IsAlive(const BattleState& state, ActorId actor) {
+    return actor < state.actorCount && state.actors[actor].hp > 0;
+}
+
+bool IsPlayerSide(const BattleState& state, ActorId actor) {
+    return actor < state.playerCount;
+}
+
+bool IsEnemySide(const BattleState& state, ActorId actor) {
+    return actor >= kEnemyActorBase &&
+           actor < static_cast<ActorId>(kEnemyActorBase + state.enemyCount);
+}
+
+// 玩家配置 → ActorState。任何一处引用不存在的内容就返回 false（建局失败）。
+// 只摆"局面"：能量、护盾、手牌都归第一个 PlayerStart（docs/02 §2.1 ①②③）。
+bool FillPlayer(BattleState& state, ActorId slot, const PlayerSetup& setup) {
+    if (slot >= kMaxPlayers) {
+        return false;
+    }
+    if (setup.characterId >= kCharacterCount) {
+        return false;
+    }
+    if (setup.deckCount == 0 || setup.deckCount > kMaxDeck) {
+        return false;
+    }
+    if (setup.relicCount > kMaxRelics) {
+        return false;
+    }
+    for (std::uint16_t i = 0; i < setup.deckCount; ++i) {
+        if (setup.deck[i] >= kCardCount) {
+            return false;
+        }
+    }
+    for (std::uint8_t i = 0; i < setup.relicCount; ++i) {
+        if (setup.relics[i] >= kRelicCount) {
+            return false;
+        }
+    }
+
+    const CharacterDef& character = kCharacters[setup.characterId];
+    if (character.maxHp <= 0) {
+        return false;
+    }
+    // 起始血量 0 = 用角色表 maxHp；否则必须在 (0, maxHp] 内（docs/01 §6.1）
+    const std::int16_t hp = setup.hp != 0 ? setup.hp : character.maxHp;
+    if (hp <= 0 || hp > character.maxHp) {
+        return false;
+    }
+
+    ActorState& actor = state.actors[slot];
+    actor = ActorState{};
+    actor.kind = ActorKind::Player;
+    actor.characterId = setup.characterId;
+    actor.maxHp = character.maxHp;
+    actor.hp = hp;
+    actor.atkPhys = character.atkPhys;
+    actor.atkMagic = character.atkMagic;
+    for (std::uint16_t i = 0; i < setup.deckCount; ++i) {
+        actor.draw[i] = setup.deck[i];
+    }
+    actor.drawCount = setup.deckCount;
+    for (std::uint8_t i = 0; i < setup.relicCount; ++i) {
+        actor.relics[i] = setup.relics[i];
+    }
+    actor.relicCount = setup.relicCount;
+    return true;
+}
+
+bool FillEnemy(BattleState& state, ActorId slot, std::uint16_t enemyId) {
+    if (slot >= kMaxActors) {
+        return false;
+    }
+    if (enemyId >= kEnemyCount) {
+        return false;
+    }
+    const EnemyDef& enemy = kEnemies[enemyId];
+    if (enemy.maxHp <= 0) {
+        return false;
+    }
+
+    ActorState& actor = state.actors[slot];
+    actor = ActorState{};
+    actor.kind = ActorKind::Enemy;
+    actor.enemyId = enemyId;
+    actor.maxHp = enemy.maxHp;
+    actor.hp = enemy.maxHp;
+    actor.intent = 0;              // 第一招由第一个 PlayerStart 的 EnemyAI 填
+    actor.intentTarget = kNoActor;
+    return true;
+}
+
+// command.target 必须和牌里每条效果的 TargetKind 对得上（docs/01 §4）。
+// Self / AllEnemies / AllAllies 由表现层传 kNoActor。
+bool TargetAllowed(const BattleState& state, const CardDef& card, ActorId target) {
+    for (std::uint8_t i = 0; i < card.effectCount; ++i) {
+        switch (card.effects[i].target) {
+            case TargetKind::Self:
+            case TargetKind::AllEnemies:
+            case TargetKind::AllAllies:
+                if (target != kNoActor) {
+                    return false;
+                }
+                break;
+            case TargetKind::SingleEnemy:
+                if (!IsEnemySide(state, target) || !IsAlive(state, target)) {
+                    return false;
+                }
+                break;
+            case TargetKind::SingleAlly:
+                // 玩家出的牌：同阵营就是玩家位（敌人招式不走这条路）
+                if (!IsPlayerSide(state, target) || !IsAlive(state, target)) {
+                    return false;
+                }
+                break;
+            default:
+                return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+World World::Create(const BattleConfig& cfg, std::uint32_t seed) {
+    World world;  // 先什么都不填：任何一步不过，valid_ 保持 false
+
+    if (ValidateContent() != nullptr) {
+        return world;  // 内容表坏了就不建局，免得后面读到空槽
+    }
+    if (cfg.playerCount < 1 || cfg.playerCount > 2) {
+        return world;
+    }
+    if (cfg.enemyCount < 1 || cfg.enemyCount > kMaxEnemies) {
+        return world;
+    }
+
+    BattleState& state = world.state_;
+    state.phase = Phase::PlayerStart;
+    state.outcome = Outcome::Ongoing;
+    state.round = 0;
+    state.rngState = seed;  // 唯一随机源，随快照走
+    state.battleStartApplied = false;
+
+    for (std::uint8_t i = 0; i < cfg.playerCount; ++i) {
+        if (!FillPlayer(state, static_cast<ActorId>(kPlayerActorBase + i), cfg.players[i])) {
+            return world;
+        }
+    }
+    for (std::uint8_t i = 0; i < cfg.enemyCount; ++i) {
+        if (!FillEnemy(state, static_cast<ActorId>(kEnemyActorBase + i), cfg.enemyIds[i])) {
+            return world;
+        }
+    }
+
+    state.playerCount = cfg.playerCount;
+    state.enemyCount = cfg.enemyCount;
+    state.actorCount = static_cast<std::uint8_t>(cfg.playerCount + cfg.enemyCount);
+    world.valid_ = true;
+
+    // 建局即结算第一个 PlayerStart：清盾 → 「战斗开始」遗物 → 逐个玩家
+    // 回合开始（守卫盾 / 能量 / 抽牌）→ 敌人意图，停在 PlayerAction。
+    // 建局不产出事件：表现层建完后自己拉一次 State()。
+    StepResult ignored{};
+    TurnEngine::Advance(state, ignored);
+    return world;
 }
 
 bool World::IsValid() const {
     return valid_;
 }
 
-StepResult World::Step(const Command&) {
-    return {StepCode::InternalError, 0, {}};
+StepResult World::Step(const Command& cmd) {
+    StepResult result{};
+
+    // IsValid() == false 时一律 InternalError、不改状态（docs/01 §6.1）
+    if (!valid_) {
+        result.code = StepCode::InternalError;
+        return result;
+    }
+
+    // 错误码优先级（docs/01 §4）：
+    // BattleOver → InvalidActor → IllegalPhase → NotYourTurn →
+    // HandIndexOutOfRange → NotEnoughEnergy → TargetInvalid。
+    // 全部判断都在改状态之前做完：被拒绝时 state_ 逐字节不变。
+    if (state_.outcome != Outcome::Ongoing) {
+        result.code = StepCode::BattleOver;
+        return result;
+    }
+    if (!IsPlayerSide(state_, cmd.actor)) {
+        result.code = StepCode::InvalidActor;
+        return result;
+    }
+    if (state_.phase != Phase::PlayerAction) {
+        result.code = StepCode::IllegalPhase;
+        return result;
+    }
+
+    const ActorState& actor = state_.actors[cmd.actor];
+    if (actor.hp <= 0 || actor.hasEndedTurn) {
+        result.code = StepCode::NotYourTurn;
+        return result;
+    }
+
+    if (cmd.verb == Verb::EndTurn) {
+        // ③ 只结算点结束的这个人，然后立刻回 PlayerAction，另一个人继续出牌。
+        // 标记放在这里，理由是"Step 知道是谁点的结束"；中毒 / 脆弱 / Regen /
+        // 遗物 / 弃牌在 TurnEngine，见 TODO(A2b)。
+        state_.actors[cmd.actor].hasEndedTurn = true;
+        state_.phase = Phase::PlayerEnd;
+        TurnEngine::Advance(state_, result);
+        return result;
+    }
+    if (cmd.verb != Verb::PlayCard) {
+        result.code = StepCode::InternalError;
+        return result;
+    }
+
+    if (cmd.handIndex >= actor.handCount) {
+        result.code = StepCode::HandIndexOutOfRange;
+        return result;
+    }
+    const CardId cardId = actor.hand[cmd.handIndex];
+    if (cardId >= kCardCount) {
+        result.code = StepCode::ContentError;
+        return result;
+    }
+    const CardDef& card = kCards[cardId];
+    if (card.cost > actor.energy) {
+        result.code = StepCode::NotEnoughEnergy;
+        return result;
+    }
+    if (!TargetAllowed(state_, card, cmd.target)) {
+        result.code = StepCode::TargetInvalid;
+        return result;
+    }
+
+    // TODO(A2b)：校验通过后的出牌结算（EffectResolver.Apply + DeckOps::DiscardCard
+    //            + 能量扣除）。结算没写，这里不假装成功。
+    result.code = StepCode::InternalError;
+    return result;
 }
 
 CardFace World::CardFaceDamage(ActorId, CardId) const {
@@ -32,10 +285,15 @@ const BattleState& World::State() const {
 }
 
 Snapshot World::Save() const {
-    return {};
+    Snapshot snapshot;
+    snapshot.version = kSnapshotVersion;
+    snapshot.state = state_;
+    snapshot.checksum = Checksum(state_);
+    return snapshot;
 }
 
 bool World::Load(const Snapshot&) {
+    // TODO(A2b)：版本 / checksum / count / 内容引用全判过再赋值（docs/01 §7）。
     return false;
 }
 

@@ -73,6 +73,46 @@ void Test_Turn_InvalidWorld() {
     CHECK(world.State().actorCount == 0);
 }
 
+// 建局校验（01 §6.1）：引用不存在的内容一律 IsValid() == false，且不崩。
+// 同时守住建局不变量：actorCount、能量、满血、牌一张不少（01 §3.5）。
+void Test_Turn_CreateRejectsBadConfig() {
+    const BattleConfig good = MakeConfig(1, 0, 0);
+    const World world = World::Create(good, 21);
+    CHECK(world.IsValid());
+    CHECK(world.State().actorCount == 2);
+    CHECK(world.State().actors[0].energy == 3);
+    CHECK(world.State().actors[0].hp == world.State().actors[0].maxHp);
+    CHECK(world.State().actors[0].handCount + world.State().actors[0].drawCount +
+              world.State().actors[0].discardCount == good.players[0].deckCount);
+
+    const World two = World::Create(MakeConfig(2, 0, 0), 22);
+    CHECK(two.State().actorCount == 3);
+
+    BattleConfig badCharacter = MakeConfig(1, 0, 0);
+    badCharacter.players[0].characterId = 9;  // 角色表只有 4 个
+    CHECK(!World::Create(badCharacter, 23).IsValid());
+
+    BattleConfig badCard = MakeConfig(1, 0, 0);
+    badCard.players[0].deck[0] = 999;  // 卡表之外
+    CHECK(!World::Create(badCard, 24).IsValid());
+
+    BattleConfig badEnemy = MakeConfig(1, 999, 0);  // 敌人表之外
+    CHECK(!World::Create(badEnemy, 25).IsValid());
+
+    BattleConfig badHp = MakeConfig(1, 0, 0);
+    badHp.players[0].hp = static_cast<std::int16_t>(kCharacters[0].maxHp + 1);
+    CHECK(!World::Create(badHp, 26).IsValid());
+
+    // 「战斗开始」遗物：只给持有者自己 +5 盾（02 §2.1 ①.2），id 1 = 铁誓
+    BattleConfig withRelic = MakeConfig(1, 0, 0);
+    withRelic.players[0].relics[0] = 1;
+    withRelic.players[0].relicCount = 1;
+    const World relicWorld = World::Create(withRelic, 27);
+    CHECK(relicWorld.IsValid());
+    CHECK(relicWorld.State().battleStartApplied);
+    CHECK(relicWorld.State().actors[0].shield == 5);
+}
+
 // 敌人位下标（4）不是玩家：InvalidActor，且不改状态（01 §4 错误码优先级）。
 void Test_Turn_InvalidActor() {
     World world = World::Create(MakeConfig(1), 11);

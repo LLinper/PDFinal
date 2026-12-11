@@ -6,6 +6,7 @@ void Test_Damage_Placeholder();
 void Test_Poison_Placeholder();
 void Test_Deck_Placeholder();
 void Test_Turn_InvalidWorld();
+void Test_Turn_CreateRejectsBadConfig();
 void Test_Turn_InvalidActor();
 void Test_Turn_SingleEndTurn();
 void Test_Turn_DoubleEndTurn();
@@ -28,6 +29,7 @@ int main() {
         {"poison", Test_Poison_Placeholder},
         {"deck", Test_Deck_Placeholder},
         {"turn:invalid-world", Test_Turn_InvalidWorld},
+        {"turn:create-bad-config", Test_Turn_CreateRejectsBadConfig},
         {"turn:invalid-actor", Test_Turn_InvalidActor},
         {"turn:single-end", Test_Turn_SingleEndTurn},
         {"turn:double-end", Test_Turn_DoubleEndTurn},
