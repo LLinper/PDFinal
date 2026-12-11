@@ -9,6 +9,12 @@ void Test_Effect_Energy();
 void Test_Effect_Poison();
 void Test_Effect_HealBelowHalf();
 void Test_Effect_HealIgnoredAtFullHp();
+void Test_Preview_Heal();
+void Test_Preview_HealIgnoredAtFullHp();
+void Test_Preview_Shield();
+void Test_Preview_Energy();
+void Test_Preview_Draw();
+void Test_Preview_DamageCardNotSupport();
 void Test_Poison_TickAtEnemyTurn();
 void Test_Poison_ShieldAbsorbs();
 void Test_Poison_VulnerableNoAmplification();
@@ -47,6 +53,12 @@ int main() {
         {"card:poison", Test_Effect_Poison},
         {"card:heal", Test_Effect_HealBelowHalf},
         {"card:heal-full", Test_Effect_HealIgnoredAtFullHp},
+        {"preview:heal", Test_Preview_Heal},
+        {"preview:heal-full", Test_Preview_HealIgnoredAtFullHp},
+        {"preview:shield", Test_Preview_Shield},
+        {"preview:energy", Test_Preview_Energy},
+        {"preview:draw", Test_Preview_Draw},
+        {"preview:damage-not-support", Test_Preview_DamageCardNotSupport},
         {"poison:enemy-turn", Test_Poison_TickAtEnemyTurn},
         {"poison:shield-absorbs", Test_Poison_ShieldAbsorbs},
         {"poison:vulnerable-no-amp", Test_Poison_VulnerableNoAmplification},

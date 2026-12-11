@@ -411,8 +411,12 @@ DamagePreview World::PreviewDamage(ActorId, CardId, ActorId) const {
     return {};
 }
 
-SupportPreview World::PreviewSupport(ActorId, CardId, ActorId, ActorId) const {
-    return {};
+SupportPreview World::PreviewSupport(ActorId caster, CardId card, ActorId target,
+                                     ActorId beneficiary) const {
+    if (!valid_ || card >= kCardCount || !Alive(state_, caster)) {
+        return {};
+    }
+    return EffectResolver::PreviewSupport(state_, caster, kCards[card], target, beneficiary);
 }
 
 const BattleState& World::State() const {

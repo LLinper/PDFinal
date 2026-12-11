@@ -92,3 +92,56 @@ void Test_Effect_HealIgnoredAtFullHp() {
     CHECK(playing.State().actors[0].hp == hpBefore);
     CHECK(playing.State().actors[0].energy == 2);
 }
+
+// --- 支援预览（卡面只给己方看这些数，与结算共用同一段计算） ----------------
+
+// 治疗预览：血量低于 50% 时是 6 + 修女 healBonus 2 = 8。
+void Test_Preview_Heal() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 2 /*修女*/), 56, [](core::BattleState& state) {
+        state.actors[0].hp = static_cast<std::int16_t>(state.actors[0].maxHp / 4);
+    });
+    const core::SupportPreview preview = world.PreviewSupport(0, 16, 0, 0);
+    CHECK(preview.valid);
+    CHECK(preview.heal == 8);
+    CHECK(preview.shield == 0);
+}
+
+// 满血时治疗预览为"没有可生效的支援"。
+void Test_Preview_HealIgnoredAtFullHp() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 2 /*修女*/), 57, [](core::BattleState&) {});
+    const core::SupportPreview preview = world.PreviewSupport(0, 16, 0, 0);
+    CHECK(!preview.valid);
+    CHECK(preview.heal == 0);
+}
+
+// 护盾预览：守卫攻击力 6 × 150% = 9。
+void Test_Preview_Shield() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 3 /*守卫*/), 58, [](core::BattleState&) {});
+    const core::SupportPreview preview = world.PreviewSupport(0, 24, core::kNoActor, 0);
+    CHECK(preview.valid);
+    CHECK(preview.shield == 9);
+}
+
+// 能量预览：蓄能 +2。
+void Test_Preview_Energy() {
+    const core::World world = CraftWorld(MakeConfig(1), 59, [](core::BattleState&) {});
+    const core::SupportPreview preview = world.PreviewSupport(0, 5, core::kNoActor, 0);
+    CHECK(preview.valid);
+    CHECK(preview.energy == 2);
+}
+
+// 抽牌预览：抽 2 张（手牌空、牌堆 10 张，不会撞上限）。
+void Test_Preview_Draw() {
+    const core::World world = CraftWorld(MakeConfig(1), 60, [](core::BattleState&) {});
+    const core::SupportPreview preview = world.PreviewSupport(0, 6, core::kNoActor, 0);
+    CHECK(preview.valid);
+    CHECK(preview.draw == 2);
+}
+
+// 纯伤害牌没有支援可预览。
+void Test_Preview_DamageCardNotSupport() {
+    const core::World world = CraftWorld(MakeConfig(1), 61, [](core::BattleState&) {});
+    const core::SupportPreview preview = world.PreviewSupport(0, 0, kEnemyActorBase, 0);
+    CHECK(!preview.valid);
+}
+
