@@ -1,6 +1,6 @@
 # Fix-Review-Content.cpp
 
-- 任务：B1 内容表定义、合法性校验及复审修订
+- 任务：内容表定义、合法性校验及复审修订
 - 日期：2026-12-11
 - 涉及文件：`core/src/Content.cpp`、`tests/test_content_local.cpp`
 - AI 辅助范围：接口理解、代码实现思路、审查意见分析、测试设计及 Git 操作指导。
@@ -49,8 +49,8 @@
 在VSCode终端执行命令如下：
 
 ```powershell
-g++ -std=c++17 -Wall -Wextra -Werror -Icore/include core/src/Content.cpp tests/test_content_local.cpp -o test_content_local.exe
-.\test_content_local.exe
+msbuild proj.win32\PDFinal.sln /t:Rebuild /p:Configuration=Debug /p:Platform=Win32
+.\bin\Debug\tests.exe
 $LASTEXITCODE
 ```
 

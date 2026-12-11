@@ -107,7 +107,7 @@ constexpr EnemyDef kEnemies[] = {
 
 constexpr std::uint16_t kCardCount = static_cast<uint16_t>(std::size(kCards));
 constexpr std::uint16_t kRelicCount = static_cast<uint16_t>(std::size(kRelics));
-constexpr std::uint8_t kCharacterCount = static_cast<uint16_t>(std::size(kCharacters));
+constexpr std::uint8_t kCharacterCount = static_cast<uint8_t>(std::size(kCharacters));
 constexpr std::uint16_t kIntentCount = static_cast<uint16_t>(std::size(kIntents));
 constexpr std::uint16_t kEnemyCount = static_cast<uint16_t>(std::size(kEnemies));
 
@@ -454,27 +454,23 @@ const char* ValidateContent(){
             if(enemy.phaseIntentFrom!=0 || enemy.phaseIntentCount != 0)
                 return "Invalid single-phase enemy.";
         }
-        else{
-
-            // 两个阶段各有 intentCount 招
-            if(enemy.phaseIntentFrom<enemy.intentCount ||
-               enemy.phaseIntentFrom+enemy.intentCount>
-               kMaxIntentsPerEnemy)
+        
+         else{
+           // 二阶段起点紧跟一阶段，长度大于0，总长不超过容量
+           // 依据 docs/01 §10
+           if(enemy.phaseIntentCount==0 ||
+              enemy.phaseIntentFrom!=enemy.intentCount ||
+              static_cast<std::size_t>(enemy.phaseIntentFrom)+
+              enemy.phaseIntentCount>kMaxIntentsPerEnemy)
                 return "Invalid second-phase intent range.";
 
-            // 检查第二阶段招式
-            size_t phaseEnd = static_cast<size_t>(enemy.phaseIntentFrom)+ enemy.phaseIntentCount;
-            for(std::size_t j=enemy.phaseIntentFrom;j<phaseEnd;j++){
-
-                if(enemy.intents[j]>=kIntentCount)
-                    return "Invalid second-phase intent ID.";
-                if(enemy.phaseIntentFrom != enemy.intentCount)
-                    return "Invalid phase intent start";
-                if(enemy.phaseIntentCount == 0)
-                return "Invalid phase intent count";
-            if(enemy.intentCount + enemy.phaseIntentCount > kMaxIntentsPerEnemy)
-                return "Too many enemy intents";
-            }
+           // 检查第二阶段招式ID
+           for(std::size_t j=enemy.phaseIntentFrom;
+              j<static_cast<std::size_t>(enemy.phaseIntentFrom)+
+              enemy.phaseIntentCount;j++){
+              if(enemy.intents[j]>=kIntentCount)
+                return "Invalid second-phase intent ID.";
+           }
         }
     }
 
