@@ -151,6 +151,11 @@ void RunEnemyTurn(BattleState& state, StepResult& result) {
         }
 
         if (actor.intent < kIntentCount) {
+            // 意图指的那名玩家已经倒下 → 在存活玩家里重选一个再出手，
+            // 不能让这一招静默落空（docs/02 §2.8「目标死了」）。
+            if (!Alive(state, actor.intentTarget)) {
+                actor.intentTarget = PickLivingPlayer(state);
+            }
             const IntentDef& intent = kIntents[actor.intent];
             for (std::uint8_t e = 0; e < intent.effectCount; ++e) {
                 const EffectDef& effect = intent.effects[e];

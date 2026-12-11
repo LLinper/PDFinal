@@ -183,5 +183,17 @@ inline std::uint8_t ExpandTargets(const BattleState& state, ActorId source, Targ
     return count;
 }
 
+// 在存活玩家里挑一个当目标（docs/02 §2.8 第四条：选目标只在活着的人里挑）。
+// 现在取下标最小的那个；随机版等 Rng 落地后由 EnemyAI 换掉。
+inline ActorId PickLivingPlayer(const BattleState& state) {
+    for (std::uint8_t i = 0; i < state.playerCount; ++i) {
+        const ActorId slot = static_cast<ActorId>(kPlayerActorBase + i);
+        if (Alive(state, slot)) {
+            return slot;
+        }
+    }
+    return kNoActor;
+}
+
 }  // namespace battle
 }  // namespace core

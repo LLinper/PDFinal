@@ -355,3 +355,34 @@ void Test_Event_RoundPhases() {
     CHECK(playerAction);
     CHECK(energyReset);
 }
+
+// 两个敌人各自出招、各自推进序列。
+void Test_Enemy_MultipleEnemiesAct() {
+    const BattleConfig cfg = [] {
+        BattleConfig made = MakeConfig(1, 0);
+        made.enemyCount = 2;
+        made.enemyIds[1] = 1;
+        return made;
+    }();
+    World world = World::Create(cfg, 95);
+    CHECK(world.State().actorCount == 3);
+    CHECK(world.State().actors[kEnemyActorBase].intent == kEnemies[0].intents[0]);
+    CHECK(world.State().actors[kEnemyActorBase + 1].intent == kEnemies[1].intents[0]);
+
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.State().actors[kEnemyActorBase].intent == kEnemies[0].intents[1]);
+    CHECK(world.State().actors[kEnemyActorBase + 1].intent == kEnemies[1].intents[1]);
+}
+
+// 意图指的那名玩家已经倒下：出手时不会打在死人身上（docs/02 §2.8「目标死了」）。
+void Test_Enemy_RetargetsWhenTargetDies() {
+    const World world = tests::CraftWorld(MakeConfig(2, 0, 0), 96, [](BattleState& state) {
+        state.actors[0].hp = 0;  // 0 号倒下，但敌人意图还指着它
+        state.actors[0].hasEndedTurn = true;
+        state.actors[kEnemyActorBase].intentTarget = 0;
+    });
+
+    World playing = world;
+    CHECK(playing.Step(EndTurn(1)).code == StepCode::Ok);
+    CHECK(playing.State().actors[kEnemyActorBase].intentTarget == 1);
+}

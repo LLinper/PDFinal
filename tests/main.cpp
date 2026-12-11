@@ -54,6 +54,8 @@ void Test_Enemy_SkipsDeadPlayer();
 void Test_Outcome_Victory();
 void Test_Enemy_ShieldAction();
 void Test_Event_RoundPhases();
+void Test_Enemy_MultipleEnemiesAct();
+void Test_Enemy_RetargetsWhenTargetDies();
 void Test_Step_IllegalPhase();
 void Test_Step_BattleOver();
 void Test_Step_NotYourTurn();
@@ -128,6 +130,8 @@ int main() {
         {"outcome:victory", Test_Outcome_Victory},
         {"enemy:shield-action", Test_Enemy_ShieldAction},
         {"event:round-phases", Test_Event_RoundPhases},
+        {"enemy:two-enemies", Test_Enemy_MultipleEnemiesAct},
+        {"enemy:retargets-dead", Test_Enemy_RetargetsWhenTargetDies},
         {"step:illegal-phase", Test_Step_IllegalPhase},
         {"step:battle-over", Test_Step_BattleOver},
         {"step:not-your-turn", Test_Step_NotYourTurn},
