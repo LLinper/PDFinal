@@ -451,26 +451,25 @@ const char* ValidateContent(){
         //只有第一阶段的敌人
         if(enemy.phaseHpPct==0){
             //不能出现第二阶段招式起始下标不为零的情况
-            if(enemy.phaseIntentFrom!=0 || enemy.phaseIntentCount != 0)
+            if(enemy.phaseIntentFrom!=0 || enemy.phaseIntentCount!=0)
                 return "Invalid single-phase enemy.";
         }
-        
-         else{
-           // 二阶段起点紧跟一阶段，长度大于0，总长不超过容量
-           // 依据 docs/01 §10
-           if(enemy.phaseIntentCount==0 ||
-              enemy.phaseIntentFrom!=enemy.intentCount ||
-              static_cast<std::size_t>(enemy.phaseIntentFrom)+
-              enemy.phaseIntentCount>kMaxIntentsPerEnemy)
+        else{
+            // 二阶段起点紧跟一阶段，长度大于0，总长不超过容量
+            // 依据 docs/01 §10
+            if(enemy.phaseIntentCount==0 ||
+               enemy.phaseIntentFrom!=enemy.intentCount ||
+               static_cast<std::size_t>(enemy.phaseIntentFrom)+
+               enemy.phaseIntentCount>kMaxIntentsPerEnemy)
                 return "Invalid second-phase intent range.";
 
-           // 检查第二阶段招式ID
-           for(std::size_t j=enemy.phaseIntentFrom;
-              j<static_cast<std::size_t>(enemy.phaseIntentFrom)+
-              enemy.phaseIntentCount;j++){
-              if(enemy.intents[j]>=kIntentCount)
-                return "Invalid second-phase intent ID.";
-           }
+            // 检查第二阶段招式ID
+            for(std::size_t j=enemy.phaseIntentFrom;
+                j<static_cast<std::size_t>(enemy.phaseIntentFrom)+
+                enemy.phaseIntentCount;j++){
+                if(enemy.intents[j]>=kIntentCount)
+                    return "Invalid second-phase intent ID.";
+            }
         }
     }
 

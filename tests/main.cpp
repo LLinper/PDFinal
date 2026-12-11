@@ -10,16 +10,10 @@ void Test_Snapshot_Placeholder();
 void Test_Adventure_Placeholder();
 void Test_Protocol_Placeholder();
 
-// 内容表测试函数声明
-namespace tests 
-{
-
-void TestValidateContent();
-void TestContentCount();
-void TestCharacterPool();
-void TestEnemyPhase();
-
-}
+void Test_Content_Validate();
+void Test_Content_Count();
+void Test_Content_Pool();
+void Test_Content_Phase();
 
 int main() {
     const tests::TestCase cases[] = {
@@ -30,13 +24,10 @@ int main() {
         {"snapshot", Test_Snapshot_Placeholder},
         {"adventure", Test_Adventure_Placeholder},
         {"protocol", Test_Protocol_Placeholder},
-        
-        {"Content.ValidateContent", tests::TestValidateContent},
-        {"Content.ContentCount", tests::TestContentCount},
-        {"Content.CharacterPool", tests::TestCharacterPool},
-        {"Content.EnemyPhase", tests::TestEnemyPhase},
-
-        
+        {"content", Test_Content_Validate},
+        {"content.count", Test_Content_Count},
+        {"content.pool", Test_Content_Pool},
+        {"content.phase", Test_Content_Phase},
     };
     return tests::RunTests(std::begin(cases), std::end(cases));
 }
