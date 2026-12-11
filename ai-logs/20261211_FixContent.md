@@ -1,8 +1,8 @@
-# Fix-Review-Content.cpp
+# 20261211 · 内容表实现与复审修订
 
 - 任务：内容表定义、合法性校验及复审修订
 - 日期：2026-12-11
-- 涉及文件：`core/src/Content.cpp`、`tests/test_content_local.cpp`
+- 涉及文件：`core/src/Content.cpp`、`tests/test_content.cpp`、`tests/main.cpp`、`proj.win32/tests.vcxproj`
 - AI 辅助范围：接口理解、代码实现思路、审查意见分析、测试设计及 Git 操作指导。
 
 ## 1. 小组成员发出提问
@@ -24,8 +24,6 @@
 
 ## 3. 落地
 
-以下为复审修订清单，提交前按实际代码核对：
-
 | 审核项 | 对应处理 |
 | --- | --- |
 | R1 | 敌人初始化补充 `phaseIntentCount`，普通敌人为 0，首领为 3。 |
@@ -34,43 +32,48 @@
 | R4 | 校验二阶段起点等于一阶段长度、二阶段长度大于 0、总长度不超过容量，按真实阶段长度遍历。 |
 | R5 | 使用 `std::size` 自动生成计数，保留容量静态检查，移除重复的固定数量运行时判断。 |
 | R6 | 使用不带任务编号的功能分支名及中文类型前缀提交信息。 |
-| R7 | 编写独立本地内容测试 `test_content_local.cpp`，覆盖整体合法性、表数量、角色卡池及首领阶段。 |
+| R7 | 编写内容表用例 `tests/test_content.cpp`，覆盖整体合法性、表数量、角色卡池及首领阶段。 |
+
+用例命名与登记方式对齐既有用例：函数 `Test_Content_Validate` / `Test_Content_Count` / `Test_Content_Pool` / `Test_Content_Phase`，登记名 `content` / `content.count` / `content.pool` / `content.phase`。
+
+提交：`628f7bd`（内容表实现与二阶段校验修复）、`bfec089`（用例命名对齐与校验块排版）。
 
 ## 4. 验证
 
-以下为自测记录，实际执行后填写，不将预期结果视为实测结果。
+以下全部为实测记录，命令在仓库根目录执行。
 
-| 轮次 | 测试内容 | 预期 | 实测 |
-| --- | --- | --- | --- |
-| 1 | 正常数据编译及四项测试 | 0 错误、0 警告，全部 PASS |  0 错误、0 警告，全部 PASS |
-| 2 | 临时破坏卡牌 ID、初始牌引用或首领阶段长度（逐项测试并恢复） | 对应测试能够检测异常 | 能够显示对应FAIL及其输出错误码 |
-| 3 | 恢复合法数据，重新编译运行 | 全部 PASS，退出码 0 |  0 错误、0 警告，全部 PASS |
-
-在VSCode终端执行命令如下：
+**构建**（VS 2026，`Debug|Win32`，全量重建）
 
 ```powershell
 msbuild proj.win32\PDFinal.sln /t:Rebuild /p:Configuration=Debug /p:Platform=Win32
+```
+
+退出码 0；输出中 `: warning` 与 `: error` 各 0 处。
+
+**用例**
+
+```powershell
 .\bin\Debug\tests.exe
-$LASTEXITCODE
 ```
 
-实际构建环境、输出及警告数量：
-
 ```
-1 [PASS] Content validation passed.
-Cards: 32
-Relics: 4
-Characters: 4
-Intents: 12
-Enemies: 3
-
-2 [FAIL] Card ID mismatch.
-
-3 [PASS] Content validation passed.
-Cards: 32
-Relics: 4
-Characters: 4
-Intents: 12
-Enemies: 3
+PLACEHOLDER damage
+PLACEHOLDER poison
+PLACEHOLDER deck
+PLACEHOLDER turn
+PLACEHOLDER snapshot
+PLACEHOLDER adventure
+PLACEHOLDER protocol
+Tests: 11 run, 7 placeholders, 76 checks, 0 failed checks
 ```
 
+退出码 0。7 个 `PLACEHOLDER` 是其它模块的空用例，属各自模块的实现阶段，不在本周期范围内；4 个内容表用例共 76 条断言全部通过。
+
+**反例探针**（临时改坏 `core/src/Content.cpp` 的敌人表，逐个编译运行后恢复，不进提交；`/W4 /std:c++17 /utf-8`，cl 无警告）
+
+| 变体 | 改动 | 实测输出 | 退出码 |
+| --- | --- | --- | --- |
+| 1 | 原始数据 | `ValidateContent() -> nullptr`；`counts: cards=32 relics=4 characters=4 intents=12 enemies=3` | 0 |
+| 2 | 首领 `phaseIntentCount` 3 → 0 | `ValidateContent() -> Invalid second-phase intent range.` | 1 |
+| 3 | 首领 `phaseIntentFrom` 3 → 2（≠ `intentCount`） | `ValidateContent() -> Invalid second-phase intent range.` | 1 |
+| 4 | `intentCount=5`、`phaseIntentFrom=5`、`phaseIntentCount=4`（总长 9 > `kMaxIntentsPerEnemy`） | `ValidateContent() -> Invalid second-phase intent range.` | 1 |
