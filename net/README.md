@@ -8,7 +8,7 @@
 
 | 方向 | 内容 |
 |---|---|
-| 客机 → 主机 | `Request`（请求号 + `Command`） |
+| 客机 → 主机 | `Request`（请求号 + 基于版本 + `Command`） |
 | 主机 → 客机 | `Response`（请求号 + 成功标志 + `StepCode` + 状态版本 + 快照 + 事件） |
 
 不算伤害、不判胜负、不碰 `BattleState` 的内部字段。
@@ -28,9 +28,10 @@
 ## 协议要点（详见 [01](../docs/01_接口约定.md) §13–14）
 
 - **消息头 12 字节**：`魔数 PDFN(4) + 协议版本(1) + 类型(1) + 序号(4) + 负载长度(2)`，多字节字段一律**小端**。
-- **六种消息**：`Hello / HelloAck / Ready / BattleStart / Request / Response`；只有 `Response` 带快照，且只在成功时带。
+- **六种消息**：`Hello / HelloAck / Ready / BattleStart / Request / Response`；带快照的是 `BattleStart`（初始快照）和成功的 `Response`，失败的 `Response` 不带。
 - **TCP 是字节流**：按长度切包，自己处理半包 / 粘包；不能假设一次 `recv` 就是一个包。
 - **请求号 vs 状态版本**：请求号是客机出站计数，状态版本是主机入账计数，两者不共用。重复请求重发上次结果、不重复结算；过期请求回 `StaleRequest`，客机静默丢弃。
+- **基于版本**：`Request` 还要带"发这条命令时看到的状态版本"，与主机当前版本不一致就回 `StaleRequest` 不结算——"连点结束回合在下一回合生效"只有这条挡得住（`hasEndedTurn` 只挡同回合）。
 - **拒绝有反馈**：失败也回一条 `Response`，带 `StepCode` 和当前状态版本，客机不会卡在"点了没反应"。
 - **身份绑定**：加入时由主机分配 `actor`，之后一律以服务端记录为准，客户端自报的 `actor` 被覆盖。
 - **编码不靠 memcpy**：逐字段读写，`bool` 编成 1 字节 0/1，不依赖 `#pragma pack`。同平台直传"正好能用"是运气，不是协议。

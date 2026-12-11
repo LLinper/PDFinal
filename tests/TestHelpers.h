@@ -37,16 +37,10 @@ inline core::BattleConfig MakeConfig(std::uint8_t playerCount, std::uint16_t ene
     return cfg;
 }
 
-// 与 World::Save 同口径的 FNV-1a 32（docs/01 §7）。
-// 算法改了这里要一起改，用例才造得出"checksum 对、内容不对"的快照。
+// 快照校验和：直接调 core 里那一份（docs/01 §7）。
+// 别在这里再写一遍算法——审阅意见 1 就是"两端各算一遍、算法还不一样"的风险。
 inline std::uint32_t ChecksumOf(const core::BattleState& state) {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(&state);
-    std::uint32_t hash = 2166136261u;
-    for (std::size_t i = 0; i < sizeof(core::BattleState); ++i) {
-        hash ^= bytes[i];
-        hash *= 16777619u;
-    }
-    return hash;
+    return core::SnapshotChecksum(state);
 }
 
 inline bool SameState(const core::BattleState& left, const core::BattleState& right) {

@@ -56,6 +56,7 @@ inline constexpr std::uint8_t  kMaxStarterCards     = 10;   // 初始牌组
 // 数值上限：字段是 int16_t，不设上限迟早溢出；写入前一律 clamp
 inline constexpr std::int16_t kMaxShield        = 999;
 inline constexpr std::int16_t kMaxStatusLayers  = 999;
+inline constexpr std::int16_t kMaxEnergy        = 5;   // 能量上限（docs/02 §2.5：蓄能卡顶到 5 就截断）
 inline constexpr std::int16_t kMaxHp            = 32767;
 
 // 快照版本：BattleState / RunState 加字段就 +1，Load 拒绝不匹配的版本

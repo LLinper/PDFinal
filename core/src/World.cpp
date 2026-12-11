@@ -20,16 +20,103 @@ using namespace battle;
 
 namespace {
 
-// FNV-1a 32，覆盖整个 BattleState 的字节（docs/01 §7、§13.4）。
-std::uint32_t Checksum(const BattleState& state) {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(&state);
-    std::uint32_t hash = 2166136261u;
-    for (std::size_t i = 0; i < sizeof(BattleState); ++i) {
+// FNV-1a 32 的常数。
+constexpr std::uint32_t kFnvOffset = 2166136261u;
+constexpr std::uint32_t kFnvPrime = 16777619u;
+
+std::uint32_t MixBytes(std::uint32_t hash, const void* data, std::size_t size) {
+    const auto* bytes = static_cast<const unsigned char*>(data);
+    for (std::size_t i = 0; i < size; ++i) {
         hash ^= bytes[i];
-        hash *= 16777619u;
+        hash *= kFnvPrime;
     }
     return hash;
 }
+
+// 只折叠 void 之外的普通类型；bool / 枚举按各自宽度原样折叠（bool 只会有 0/1）。
+template <typename T>
+std::uint32_t MixField(std::uint32_t hash, const T& value) {
+    static_assert(std::is_trivially_copyable_v<T>, "只能折叠普通类型");
+    return MixBytes(hash, &value, sizeof(T));
+}
+
+std::uint32_t MixStatus(std::uint32_t hash, const StatusStack& status) {
+    hash = MixField(hash, status.id);
+    return MixField(hash, status.layers);
+}
+
+std::uint32_t MixActor(std::uint32_t hash, const ActorState& actor) {
+    // 身份
+    hash = MixField(hash, actor.kind);
+    hash = MixField(hash, actor.characterId);
+    hash = MixField(hash, actor.enemyId);
+    hash = MixField(hash, actor.enemyScriptIndex);
+    hash = MixField(hash, actor.enemyPhaseTwo);
+
+    // 数值
+    hash = MixField(hash, actor.hp);
+    hash = MixField(hash, actor.maxHp);
+    hash = MixField(hash, actor.shield);
+    hash = MixField(hash, actor.atkPhys);
+    hash = MixField(hash, actor.atkMagic);
+    hash = MixField(hash, actor.energy);
+
+    // 状态
+    for (std::uint8_t i = 0; i < kStatusCount; ++i) {
+        hash = MixStatus(hash, actor.status[i]);
+    }
+
+    // 牌：只折叠有效区间，槽外残留不承载状态
+    hash = MixField(hash, actor.handCount);
+    for (std::uint8_t i = 0; i < actor.handCount && i < kMaxHand; ++i) {
+        hash = MixField(hash, actor.hand[i]);
+    }
+    hash = MixField(hash, actor.drawCount);
+    for (std::uint16_t i = 0; i < actor.drawCount && i < kMaxDeck; ++i) {
+        hash = MixField(hash, actor.draw[i]);
+    }
+    hash = MixField(hash, actor.discardCount);
+    for (std::uint16_t i = 0; i < actor.discardCount && i < kMaxDeck; ++i) {
+        hash = MixField(hash, actor.discard[i]);
+    }
+
+    // 遗物
+    hash = MixField(hash, actor.relicCount);
+    for (std::uint8_t i = 0; i < actor.relicCount && i < kMaxRelics; ++i) {
+        hash = MixField(hash, actor.relics[i]);
+    }
+
+    // 意图与回合标记
+    hash = MixField(hash, actor.intent);
+    hash = MixField(hash, actor.intentTarget);
+    return MixField(hash, actor.hasEndedTurn);
+}
+
+}  // namespace
+
+// 见 Battle.h 的说明：折叠字段，不碰填充字节与槽外残留。
+std::uint32_t SnapshotChecksum(const BattleState& state) {
+    std::uint32_t hash = kFnvOffset;
+    hash = MixField(hash, state.actorCount);
+    hash = MixField(hash, state.playerCount);
+    hash = MixField(hash, state.enemyCount);
+    hash = MixField(hash, state.phase);
+    hash = MixField(hash, state.battleStartApplied);
+    hash = MixField(hash, state.outcome);
+    hash = MixField(hash, state.round);
+    hash = MixField(hash, state.rngState);
+    // actorCount 是"几个角色"，不是槽位上界：玩家在 [kPlayerActorBase, +playerCount)，
+    // 敌人在 [kEnemyActorBase, +enemyCount)，中间的槽不用（与 ValidState 同一枚举口径）。
+    for (std::uint8_t i = 0; i < state.playerCount && i < kMaxPlayers; ++i) {
+        hash = MixActor(hash, state.actors[static_cast<ActorId>(kPlayerActorBase + i)]);
+    }
+    for (std::uint8_t i = 0; i < state.enemyCount && i < kMaxEnemies; ++i) {
+        hash = MixActor(hash, state.actors[static_cast<ActorId>(kEnemyActorBase + i)]);
+    }
+    return hash;
+}
+
+namespace {
 
 // 玩家配置 → ActorState。任何一处引用不存在的内容就返回 false（建局失败）。
 // 只摆"局面"：能量、护盾、手牌都归第一个 PlayerStart（docs/02 §2.1 ①②③）。
@@ -115,34 +202,40 @@ bool FillEnemy(BattleState& state, ActorId slot, std::uint16_t enemyId) {
     return true;
 }
 
-// command.target 必须和牌里每条效果的 TargetKind 对得上（docs/01 §4）。
-// Self / AllEnemies / AllAllies 由表现层传 kNoActor。
+// command.target 只用一次，而且只被**吃目标**的效果消费（docs/01 §4，§3 那张目标表）：
+//   SingleEnemy / SingleAlly → 消费 target，二者最多出现一种（内容表校验也拦）；
+//   Self / AllEnemies / AllAllies → 不吃 target，不参与这条校验。
+// 所以「盾击 = 打敌人 + 给自己加盾」传敌人就能出，不该因为那条 Self 效果被拒。
 bool TargetAllowed(const BattleState& state, const CardDef& card, ActorId target) {
+    bool needsEnemy = false;
+    bool needsAlly = false;
     for (std::uint8_t i = 0; i < card.effectCount; ++i) {
         switch (card.effects[i].target) {
+            case TargetKind::SingleEnemy:
+                needsEnemy = true;
+                break;
+            case TargetKind::SingleAlly:
+                needsAlly = true;
+                break;
             case TargetKind::Self:
             case TargetKind::AllEnemies:
             case TargetKind::AllAllies:
-                if (target != kNoActor) {
-                    return false;
-                }
-                break;
-            case TargetKind::SingleEnemy:
-                if (!IsEnemyActor(state, target) || !Alive(state, target)) {
-                    return false;
-                }
-                break;
-            case TargetKind::SingleAlly:
-                // 玩家出的牌：同阵营就是玩家位（敌人招式不走这条路）
-                if (!IsPlayerActor(state, target) || !Alive(state, target)) {
-                    return false;
-                }
                 break;
             default:
                 return false;
         }
     }
-    return true;
+    if (needsEnemy && needsAlly) {
+        return false;  // 契约不允许一张牌同时要敌方目标和己方目标
+    }
+    if (needsEnemy) {
+        return IsEnemyActor(state, target) && Alive(state, target);
+    }
+    if (needsAlly) {
+        // 玩家出的牌：同阵营就是玩家位（敌人招式不走这条路）
+        return IsPlayerActor(state, target) && Alive(state, target);
+    }
+    return target == kNoActor;  // 全是 Self / 群体效果：表现层传 kNoActor
 }
 
 bool ValidCards(const CardId* cards, std::uint16_t count) {
@@ -290,6 +383,18 @@ World World::Create(const BattleConfig& cfg, std::uint32_t seed) {
     state.enemyCount = cfg.enemyCount;
     state.actorCount = static_cast<std::uint8_t>(cfg.playerCount + cfg.enemyCount);
     world.valid_ = true;
+
+    // 开战洗抽牌堆（docs/01 §9 用点 2、docs/02 §2.1）：建局即结算第一个
+    // PlayerStart，抽 5 张之前必须先洗，否则玩家每局都固定抽到牌组前 5 张。
+    // 洗牌只在这里做一次；之后抽牌堆空时由 DeckOps::Draw 洗回弃牌堆。
+    {
+        Rng rng{state.rngState};
+        for (std::uint8_t i = 0; i < state.playerCount; ++i) {
+            ActorState& actor = state.actors[static_cast<ActorId>(kPlayerActorBase + i)];
+            DeckOps::ShuffleDraw(actor, rng);
+        }
+        state.rngState = rng.state;
+    }
 
     // 建局即结算第一个 PlayerStart：清盾 → 「战斗开始」遗物 → 逐个玩家
     // 回合开始（守卫盾 / 能量 / 抽牌）→ 敌人意图，停在 PlayerAction。
@@ -530,7 +635,7 @@ Snapshot World::Save() const {
     Snapshot snapshot;
     snapshot.version = kSnapshotVersion;
     snapshot.state = state_;
-    snapshot.checksum = Checksum(state_);
+    snapshot.checksum = SnapshotChecksum(state_);
     return snapshot;
 }
 
@@ -539,7 +644,7 @@ bool World::Load(const Snapshot& snapshot) {
     if (snapshot.version != kSnapshotVersion) {
         return false;
     }
-    if (snapshot.checksum != Checksum(snapshot.state)) {
+    if (snapshot.checksum != SnapshotChecksum(snapshot.state)) {
         return false;
     }
     if (!ValidState(snapshot.state)) {

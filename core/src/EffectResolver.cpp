@@ -125,6 +125,9 @@ void EffectResolver::Apply(BattleState& state, ActorId source, ActorId target,
             if (next < 0) {
                 next = 0;
             }
+            if (next > kMaxEnergy) {
+                next = kMaxEnergy;  // 上限 5，蓄能卡顶到头就截断（docs/02 §2.5）
+            }
             to.energy = next;
             if (next != before) {
                 if (Event* event = Emit(result, EventType::EnergyChanged, target, target)) {
@@ -206,9 +209,14 @@ SupportPreview EffectResolver::PreviewSupport(const BattleState& state, ActorId 
                 break;
             }
             case EffectVerb::Energy: {
-                const std::int16_t next = static_cast<std::int16_t>(who.energy + effect.amount);
-                const std::int16_t delta =
-                    static_cast<std::int16_t>((next < 0 ? 0 : next) - who.energy);
+                std::int16_t next = static_cast<std::int16_t>(who.energy + effect.amount);
+                if (next < 0) {
+                    next = 0;
+                }
+                if (next > kMaxEnergy) {
+                    next = kMaxEnergy;  // 预览与实际结算同一口径
+                }
+                const std::int16_t delta = static_cast<std::int16_t>(next - who.energy);
                 preview.energy = static_cast<std::int16_t>(preview.energy + delta);
                 break;
             }

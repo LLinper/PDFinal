@@ -167,6 +167,17 @@ struct Snapshot {
 static_assert(std::is_trivially_copyable_v<Snapshot>, "Snapshot 必须能整块拷贝");
 static_assert(std::is_trivially_copyable_v<BattleState>, "BattleState 必须能整块拷贝");
 
+// 快照校验和：FNV-1a 32，按固定顺序折叠**有效字段**（docs/01 §7）。
+//
+// 不用 `memcpy` 出来的原始字节：`BattleState` 里有填充字节（`ActorState` 的
+// `bool` 之后、`StatusStack` 的 `StatusId` 之后），填充字节的值不保证被初始化；
+// 联机又是逐字段解码的（§14），两端填充字节本来就可能不同，按字节算会让
+// "内容一模一样"的快照校验失败。这里只折叠 [0, count) 的有效内容，
+// 手牌 / 牌堆 / 遗物的槽外残留也不参与——它们不承载状态。
+//
+// 用例造局面（tests/TestHelpers.h）与联机校验都必须调这一个函数，别各写一份。
+std::uint32_t SnapshotChecksum(const BattleState& state);
+
 // ---------------------------------------------------------------------------
 // 建局配置
 // ---------------------------------------------------------------------------

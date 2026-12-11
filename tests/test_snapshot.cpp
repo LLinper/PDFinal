@@ -32,16 +32,10 @@ BattleConfig MakeConfig(std::uint8_t playerCount, std::uint16_t enemyId = 0) {
     return cfg;
 }
 
-// 和 World::Save 同口径的 FNV-1a 32（docs/01 §7）。
-// 用例自己算一遍，才能构造"checksum 对、内容不对"的快照；算法改了这里要一起改。
+// 直接调 core 那份校验和（docs/01 §7）：用例不该再抄一遍算法。
+// 要造"checksum 对、内容不对"的快照，改完字段后用它重算即可。
 std::uint32_t ChecksumOf(const BattleState& state) {
-    const auto* bytes = reinterpret_cast<const unsigned char*>(&state);
-    std::uint32_t hash = 2166136261u;
-    for (std::size_t i = 0; i < sizeof(BattleState); ++i) {
-        hash ^= bytes[i];
-        hash *= 16777619u;
-    }
-    return hash;
+    return SnapshotChecksum(state);
 }
 
 bool SameState(const BattleState& left, const BattleState& right) {
@@ -121,5 +115,24 @@ void Test_Snapshot_FailedLoadKeepsState() {
     broken.checksum += 1;
     CHECK(!world.Load(broken));
     CHECK(SameState(before, world.State()));
+    CHECK(world.IsValid());
+}
+
+// 校验和只折叠有效字段（审阅意见 1）：槽外残留不能影响 checksum。
+// 联机是逐字段解码的（docs/01 §14），两端"没用的槽位 + 填充字节"本来就不一样；
+// 若按原始字节算，内容完全相同的快照也会被判成坏了，`Load` 直接失败。
+void Test_Snapshot_ChecksumIgnoresSlots() {
+    const Snapshot original = World::Create(MakeConfig(1), 37).Save();
+
+    Snapshot dirty = original;
+    dirty.state.actors[0].hand[kMaxHand - 1] = 14;  // handCount 之外
+    dirty.state.actors[0].draw[kMaxDeck - 1] = 21;  // drawCount 之外
+    dirty.state.actors[1].energy = 4;               // 第二个玩家槽没启用
+    dirty.state.actors[kMaxActors - 1].hp = 7;      // 最后一个槽没人用
+
+    CHECK(ChecksumOf(dirty.state) == original.checksum);
+
+    World world;
+    CHECK(world.Load(dirty));
     CHECK(world.IsValid());
 }

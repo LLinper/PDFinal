@@ -12,6 +12,9 @@ void Test_Effect_HealIgnoredAtFullHp();
 void Test_Effect_PoisonAllEnemies();
 void Test_Effect_HealAllAllies();
 void Test_Effect_ShieldSingleAlly();
+void Test_Card_MixedTarget();
+void Test_Effect_EnergyCap();
+void Test_Preview_EnergyCap();
 void Test_Relic_CardPlayedAttack();
 void Test_Relic_CardPlayedNotAttack();
 void Test_Event_CardMoved();
@@ -67,6 +70,7 @@ void Test_Snapshot_RejectsVersion();
 void Test_Snapshot_RejectsChecksum();
 void Test_Snapshot_RejectsBadContent();
 void Test_Snapshot_RejectsDeadHand();
+void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
 void Test_Adventure_Placeholder();
 void Test_Protocol_Placeholder();
@@ -88,6 +92,9 @@ int main() {
         {"card:poison-all", Test_Effect_PoisonAllEnemies},
         {"card:heal-allies", Test_Effect_HealAllAllies},
         {"card:shield-ally", Test_Effect_ShieldSingleAlly},
+        {"card:mixed-target", Test_Card_MixedTarget},
+        {"card:energy-cap", Test_Effect_EnergyCap},
+        {"preview:energy-cap", Test_Preview_EnergyCap},
         {"relic:card-played", Test_Relic_CardPlayedAttack},
         {"relic:card-played-not-attack", Test_Relic_CardPlayedNotAttack},
         {"event:card-moved", Test_Event_CardMoved},
@@ -143,6 +150,7 @@ int main() {
         {"snapshot.checksum", Test_Snapshot_RejectsChecksum},
         {"snapshot.content", Test_Snapshot_RejectsBadContent},
         {"snapshot.dead-hand", Test_Snapshot_RejectsDeadHand},
+        {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
         {"adventure", Test_Adventure_Placeholder},
         {"protocol", Test_Protocol_Placeholder},

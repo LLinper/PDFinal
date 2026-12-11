@@ -334,3 +334,47 @@ void Test_Event_CardMoved() {
     }
     CHECK(moved);
 }
+
+// --- 审阅意见 3：一张牌里"打敌人 + 给自己加盾" --------------------------------
+
+// 「盾击」= 对敌人 80% 伤害 + 对**自己** +50% 护盾。Self 不消费 command.target，
+// 所以传敌人是合法的（docs/01 §3 目标表、§4 那条"最多一个吃目标的类型"）。
+// 曾经因为 Self 效果也要求 kNoActor，这张牌传谁都被判 TargetInvalid。
+void Test_Card_MixedTarget() {
+    const core::World world = CraftWorld(MakeConfig(1, 0, 3 /*守卫*/), 74,
+                                         [](core::BattleState& state) { GiveHandCard(state, 0, 27); });
+
+    // 牌里有 SingleEnemy 效果，不传目标就不该放行
+    core::World noTarget = world;
+    CHECK(noTarget.Step(PlayCard(0, 0, core::kNoActor)).code == StepCode::TargetInvalid);
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, kEnemyActorBase)).code == StepCode::Ok);
+    CHECK(playing.State().actors[0].shield == 6);  // 回合开始 3 + 盾击 50% × 攻击力 6 = 3
+    CHECK(playing.State().actors[0].energy == 2);  // 3 - 1 费
+}
+
+// --- 审阅意见 4：能量上限 -----------------------------------------------------
+
+// 能量上限 5（docs/02 §2.5）：蓄能 +2 顶到头就截断，不许突破。
+void Test_Effect_EnergyCap() {
+    const core::World world = CraftWorld(MakeConfig(1), 75, [](core::BattleState& state) {
+        state.actors[0].energy = core::kMaxEnergy;
+        GiveHandCard(state, 0, 5);  // 蓄能：1 费 +2
+    });
+
+    core::World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, core::kNoActor)).code == StepCode::Ok);
+    CHECK(playing.State().actors[0].energy == core::kMaxEnergy);  // 5 - 1 + 2 = 6 → 5
+}
+
+// 预览与实际结算同口径：满能量时蓄能的可回能量是 0，所以没有生效的支援效果。
+void Test_Preview_EnergyCap() {
+    const core::World world = CraftWorld(MakeConfig(1), 76, [](core::BattleState& state) {
+        state.actors[0].energy = core::kMaxEnergy;
+    });
+
+    const core::SupportPreview preview = world.PreviewSupport(0, 5, core::kNoActor, 0);
+    CHECK(preview.energy == 0);
+    CHECK(!preview.valid);
+}
