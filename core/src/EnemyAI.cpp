@@ -18,6 +18,9 @@ using namespace battle;
 namespace {
 
 ActorId PickTarget(const BattleState& state) {
+    // TODO: 这里要随机挑一个存活玩家。Rng::Next / Rng::Range 只有声明，
+    //       实现按约定在 DeckOps.cpp、还没落地，引用会 LNK2019；
+    //       先取下标最小的存活玩家，等 Rng 落地换成随机（对齐 docs/01 §9）。
     for (std::uint8_t i = 0; i < state.playerCount; ++i) {
         const ActorId slot = static_cast<ActorId>(kPlayerActorBase + i);
         if (Alive(state, slot)) {
