@@ -61,12 +61,20 @@ core/
   - C++ 不允许零长数组，所以每张表放 1 条占位，计数为 0。校验入口返回占位提示。
   - `static_assert(kCardCount <= kMaxCardDefs)` 这类断言从第一天就留着，填内容时它会先炸
 - [x] **骨架验收**：干净目录 Debug 编过、`tests` 能跑（两份审核记录在 `ai-logs/`）
-- [ ] 实现：`src/` 五个类（`DeckOps` / `DamageResolver` / `TurnEngine` / `EnemyAI` / `EffectResolver`）+ `World` 编排
-- [ ] 实现：`Adventure`（地图、继承、三选一）
-- [ ] 死亡与终局检查点：每个原子效果后判一次，失败优先（`docs/01` §3.4）
-- [ ] 首轮顺序：先全队清盾，再发「战斗开始」护盾，再逐个玩家回合开始
-- [ ] 单人结束回合：只结算点的那个人，其余人继续
-- [ ] 让 `tests` 跑到第一条真实用例（不是空断言）
+- [x] 内容表：五张表 76 条校验全绿（PR #12）
+- [x] 内部接口冻结：五个入口签名定稿（PR #13）
+- [x] `World` 编排：`Create`（含第一个 `PlayerStart`）、`Step`（七级错误码 + 事务性）、`Save` / `Load`（版本 + checksum + 内容引用）
+- [x] `TurnEngine`：五阶段、单人结束结算、敌人回合、轮次切换
+- [x] `EffectResolver`：伤害 / 护盾 / 治疗 / 能量 / 抽牌 / 状态，外加 `PreviewSupport`
+- [x] `EnemyAI`：固定序列、循环、`phaseHpPct` 切二阶段
+- [x] 预览：`CardFaceDamage` / `PreviewDamage` / `PreviewSupport`（与结算共用同一段计算）
+- [x] 死亡与终局检查点：每个原子效果后判一次，失败优先（`docs/01` §3.4）
+- [x] 首轮顺序：先全队清盾，再发「战斗开始」护盾，再逐个玩家回合开始
+- [x] 单人结束回合：只结算点的那个人，其余人继续
+- [ ] `DeckOps`：抽牌、弃牌、洗回（等组员；现在是空桩，建局抽牌那几条用例红着）
+- [ ] `DamageResolver`：伤害八步（等组员；现在是空桩，卡面 / 伤害预览 / 敌人直击那几条用例红着）
+- [ ] `Rng::Next / Range`：实现在 `DeckOps.cpp`，未落地；敌人随机选目标因此接不上
+- [ ] `Adventure`（地图、继承、三选一）
 
 ## 自检
 
