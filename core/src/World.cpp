@@ -576,6 +576,11 @@ DamagePreview World::PreviewDamage(ActorId attacker, CardId card, ActorId target
         return preview;
     }
     const CardDef& def = kCards[card];
+    // 出不起费的牌根本出不了（Step 会回 NotEnoughEnergy），预览不能报伤害，
+    // 否则界面上会把一张打不出去的牌显示成"能打 8 点"（复核意见 6，同 §6.2 的 valid 规则）。
+    if (state_.actors[attacker].energy < def.cost) {
+        return preview;
+    }
     for (std::uint8_t i = 0; i < def.effectCount; ++i) {
         if (def.effects[i].verb != EffectVerb::Damage) {
             continue;

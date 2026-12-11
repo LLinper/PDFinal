@@ -164,6 +164,12 @@ SupportPreview EffectResolver::PreviewSupport(const BattleState& state, ActorId 
     const ActorState& who = state.actors[beneficiary];
     const ActorState& from = state.actors[caster];
 
+    // 出不起费的牌根本出不了（`World::Step` 会先回 `NotEnoughEnergy`），预览一律无效。
+    // 不挡的话，能量不足时「蓄能」照样显示"回 2"，界面会把它显示成能打（复核意见 6）。
+    if (state.actors[caster].energy < card.cost) {
+        return preview;
+    }
+
     // 出牌顺序是「先扣费、再结算效果」（World::Step），所以能量预览的基线也要先扣费：
     // 满能量时「蓄能」（1 费 +2）实际是 5 → 4 → 5，回 1 点；不扣费会算成回 0，
     // 把这张牌显示成废牌（审核复核意见 4）。

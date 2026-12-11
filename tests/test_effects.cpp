@@ -379,3 +379,17 @@ void Test_Preview_EnergyCap() {
     CHECK(preview.energy == 1);
     CHECK(preview.valid);
 }
+
+// 出不起费的牌根本出不了，两个预览都必须报"无效"，不能报收益/伤害
+// （复核意见 6：能量不足时「蓄能」原本照样显示"回 2"）。
+void Test_Preview_Unaffordable() {
+    const core::World world = CraftWorld(MakeConfig(1), 77, [](core::BattleState& state) {
+        state.actors[0].energy = 0;
+    });
+
+    const core::SupportPreview support = world.PreviewSupport(0, 5, core::kNoActor, 0);
+    CHECK(!support.valid);
+    CHECK(support.energy == 0);
+
+    CHECK(!world.PreviewDamage(0, 0, kEnemyActorBase).valid);  // 打击：1 费，能量 0
+}

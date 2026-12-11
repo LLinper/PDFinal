@@ -15,6 +15,7 @@ void Test_Effect_ShieldSingleAlly();
 void Test_Card_MixedTarget();
 void Test_Effect_EnergyCap();
 void Test_Preview_EnergyCap();
+void Test_Preview_Unaffordable();
 void Test_Relic_CardPlayedAttack();
 void Test_Relic_CardPlayedNotAttack();
 void Test_Event_CardMoved();
@@ -97,6 +98,7 @@ int main() {
         {"card:mixed-target", Test_Card_MixedTarget},
         {"card:energy-cap", Test_Effect_EnergyCap},
         {"preview:energy-cap", Test_Preview_EnergyCap},
+        {"preview:unaffordable", Test_Preview_Unaffordable},
         {"relic:card-played", Test_Relic_CardPlayedAttack},
         {"relic:card-played-not-attack", Test_Relic_CardPlayedNotAttack},
         {"event:card-moved", Test_Event_CardMoved},
