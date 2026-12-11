@@ -42,6 +42,12 @@ void Test_Enemy_IntentAtStart();
 void Test_Enemy_IntentNextRound();
 void Test_Enemy_IntentWraps();
 void Test_Enemy_PhaseTwo();
+void Test_Step_IllegalPhase();
+void Test_Step_BattleOver();
+void Test_Step_NotYourTurn();
+void Test_Step_NotYourTurnBeforeHandIndex();
+void Test_Step_EnergyBeforeTarget();
+void Test_Step_TargetInvalid();
 void Test_Snapshot_Roundtrip();
 void Test_Snapshot_RejectsVersion();
 void Test_Snapshot_RejectsChecksum();
@@ -98,6 +104,12 @@ int main() {
         {"enemy:intent-next", Test_Enemy_IntentNextRound},
         {"enemy:intent-wraps", Test_Enemy_IntentWraps},
         {"enemy:phase-two", Test_Enemy_PhaseTwo},
+        {"step:illegal-phase", Test_Step_IllegalPhase},
+        {"step:battle-over", Test_Step_BattleOver},
+        {"step:not-your-turn", Test_Step_NotYourTurn},
+        {"step:not-your-turn-first", Test_Step_NotYourTurnBeforeHandIndex},
+        {"step:energy-first", Test_Step_EnergyBeforeTarget},
+        {"step:target-invalid", Test_Step_TargetInvalid},
         {"snapshot", Test_Snapshot_Roundtrip},
         {"snapshot.version", Test_Snapshot_RejectsVersion},
         {"snapshot.checksum", Test_Snapshot_RejectsChecksum},

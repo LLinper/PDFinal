@@ -3,8 +3,8 @@
 // 五阶段（docs/02 §2.1）：① PlayerStart ② PlayerAction ③ 单人 PlayerEnd
 // ④ EnemyTurn ⑤ 判断。② 是唯一能接命令的阶段，其余都由 Advance 推。
 //
-// 仍缺（见各处 TODO）：敌人意图要等 EnemyAI::UpdateIntent，伤害要等
-// DamageResolver::Compute；这两块都不在 A 的文件里。
+// 还缺的只有伤害八步本体（DamageResolver::Compute，组员实现）：敌人意图执行与
+// 「回合结束」遗物伤害都走它，所以伤害类用例还要等那一块。
 #include "BattleModules.h"
 
 #include <cstdint>

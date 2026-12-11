@@ -5,7 +5,8 @@
 //   - Create：玩家 / 敌人入局 + 建局校验 + 结算第一个 PlayerStart（建完就能出牌）；
 //   - Step  ：docs/01 §4 的七级错误码校验 + 事务性（先判完再改状态）；
 //   - Save  ：FNV-1a 32 校验和。
-// 未写：出牌结算（EffectResolver）、Load 的恢复校验，见各处 TODO 注释。
+// 未写：伤害八步本体（DamageResolver::Compute，组员实现）与 Adventure；
+// 三个预览（卡面 / 伤害 / 支援）都已接同一套计算。
 #include "core/Core.h"
 
 #include <cstddef>

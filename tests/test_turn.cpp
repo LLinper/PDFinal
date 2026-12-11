@@ -30,6 +30,11 @@ Command PlayCard(ActorId actor, std::uint8_t handIndex) {
     cmd.target = kNoActor;
     return cmd;
 }
+Command PlayCard(ActorId actor, std::uint8_t handIndex, ActorId target) {
+    Command cmd = PlayCard(actor, handIndex);
+    cmd.target = target;
+    return cmd;
+}
 
 // 1～2 名玩家 + 1 个敌人的最小战斗。
 // 牌组直接取角色表的 starterDeck，避免测试里硬编码卡牌 ID；不带遗物，排除干扰。
@@ -253,4 +258,65 @@ void Test_Enemy_PhaseTwo() {
     CHECK(playing.Step(EndTurn(0)).code == StepCode::Ok);
     CHECK(playing.State().actors[kEnemyActorBase].enemyPhaseTwo);
     CHECK(playing.State().actors[kEnemyActorBase].intent == kEnemies[2].intents[3]);
+}
+
+// --- 七级错误码优先级与事务性（01 §4） ----------------------------------------
+
+// 阶段不对：不在 PlayerAction 一律 IllegalPhase。
+void Test_Step_IllegalPhase() {
+    World world = tests::CraftWorld(MakeConfig(1), 81, [](BattleState& state) {
+        state.phase = Phase::EnemyTurn;
+    });
+    CHECK(world.Step(EndTurn(0)).code == StepCode::IllegalPhase);
+}
+
+// 战斗已经结束：BattleOver 排在最前面，连 actor 都不看。
+void Test_Step_BattleOver() {
+    World world = tests::CraftWorld(MakeConfig(1), 82, [](BattleState& state) {
+        state.outcome = Outcome::Victory;
+    });
+    CHECK(world.Step(EndTurn(kEnemyActorBase)).code == StepCode::BattleOver);
+}
+
+// 已经结束回合的人再点：NotYourTurn，且状态逐字节不变。
+void Test_Step_NotYourTurn() {
+    const World world = tests::CraftWorld(MakeConfig(1), 83, [](BattleState& state) {
+        state.actors[0].hasEndedTurn = true;
+    });
+    const Snapshot before = world.Save();
+
+    World playing = world;
+    CHECK(playing.Step(EndTurn(0)).code == StepCode::NotYourTurn);
+    CHECK(playing.Save().checksum == before.checksum);
+}
+
+// 优先级：NotYourTurn 在 HandIndexOutOfRange 之前。
+void Test_Step_NotYourTurnBeforeHandIndex() {
+    const World world = tests::CraftWorld(MakeConfig(1), 84, [](BattleState& state) {
+        state.actors[0].hasEndedTurn = true;
+    });
+    World playing = world;
+    CHECK(playing.Step(PlayCard(0, 9, kEnemyActorBase)).code == StepCode::NotYourTurn);
+}
+
+// 优先级：能量不够在目标不合法之前。
+void Test_Step_EnergyBeforeTarget() {
+    const World world = tests::CraftWorld(MakeConfig(1), 85, [](BattleState& state) {
+        tests::GiveHandCard(state, 0, 0);  // 战士「打击」，1 费
+        state.actors[0].energy = 0;
+    });
+    World playing = world;
+    // 目标也传了 kNoActor（本该 TargetInvalid），但能量先判
+    CHECK(playing.Step(PlayCard(0, 0, kNoActor)).code == StepCode::NotEnoughEnergy);
+}
+
+// 目标不合法：打敌人的牌没指目标 / 指了友方。
+void Test_Step_TargetInvalid() {
+    const World world = tests::CraftWorld(MakeConfig(1), 86, [](BattleState& state) {
+        tests::GiveHandCard(state, 0, 0);
+    });
+    World playing = world;
+    CHECK(playing.Step(PlayCard(0, 0, kNoActor)).code == StepCode::TargetInvalid);
+    CHECK(playing.Step(PlayCard(0, 0, 0)).code == StepCode::TargetInvalid);
+    CHECK(playing.Save().checksum == world.Save().checksum);  // 被拒的都不改状态
 }
