@@ -2,8 +2,7 @@
 
 namespace core {
 
-void TurnEngine::Advance(BattleState&) {
-    // TODO: Implement phase transitions and outcome checks.
-}
+// TODO: 五阶段推进、每个玩家各自结束、每个原子效果后判终局。
+void TurnEngine::Advance(BattleState&, StepResult&) {}
 
 }  // namespace core

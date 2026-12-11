@@ -2,8 +2,7 @@
 
 namespace core {
 
-void EnemyAI::UpdateIntent(BattleState&, ActorId) {
-    // TODO: Implement enemy intent and target selection.
-}
+// TODO: 选招、选目标、按 phaseHpPct 切第二阶段，然后发 IntentChanged。
+void EnemyAI::UpdateIntent(BattleState&, ActorId, StepResult&) {}
 
 }  // namespace core
