@@ -44,9 +44,11 @@
     <ClCompile Include="..\tests\test_adventure.cpp" />
     <ClCompile Include="..\tests\test_protocol.cpp" />
     <ClCompile Include="..\tests\test_content.cpp" />
+    <ClCompile Include="..\tests\test_effects.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\tests\TestRunner.h" />
+    <ClInclude Include="..\tests\TestHelpers.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="core.vcxproj">

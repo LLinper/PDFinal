@@ -11,8 +11,12 @@
 #include <cstddef>
 
 #include "BattleModules.h"
+#include "BattleShared.h"
 
 namespace core {
+
+using namespace battle;
+
 namespace {
 
 // FNV-1a 32，覆盖整个 BattleState 的字节（docs/01 §7、§13.4）。
@@ -24,21 +28,6 @@ std::uint32_t Checksum(const BattleState& state) {
         hash *= 16777619u;
     }
     return hash;
-}
-
-bool IsPlayerSide(const BattleState& state, ActorId actor) {
-    return actor < state.playerCount;
-}
-
-bool IsEnemySide(const BattleState& state, ActorId actor) {
-    return actor >= kEnemyActorBase &&
-           actor < static_cast<ActorId>(kEnemyActorBase + state.enemyCount);
-}
-
-// actorCount 是"数量"不是上界：敌人槽位从 kEnemyActorBase 起，不能拿它当边界。
-bool IsAlive(const BattleState& state, ActorId actor) {
-    return (IsPlayerSide(state, actor) || IsEnemySide(state, actor)) &&
-           state.actors[actor].hp > 0;
 }
 
 // 玩家配置 → ActorState。任何一处引用不存在的内容就返回 false（建局失败）。
@@ -138,13 +127,13 @@ bool TargetAllowed(const BattleState& state, const CardDef& card, ActorId target
                 }
                 break;
             case TargetKind::SingleEnemy:
-                if (!IsEnemySide(state, target) || !IsAlive(state, target)) {
+                if (!IsEnemyActor(state, target) || !Alive(state, target)) {
                     return false;
                 }
                 break;
             case TargetKind::SingleAlly:
                 // 玩家出的牌：同阵营就是玩家位（敌人招式不走这条路）
-                if (!IsPlayerSide(state, target) || !IsAlive(state, target)) {
+                if (!IsPlayerActor(state, target) || !Alive(state, target)) {
                     return false;
                 }
                 break;
@@ -330,7 +319,7 @@ StepResult World::Step(const Command& cmd) {
         result.code = StepCode::BattleOver;
         return result;
     }
-    if (!IsPlayerSide(state_, cmd.actor)) {
+    if (!IsPlayerActor(state_, cmd.actor)) {
         result.code = StepCode::InvalidActor;
         return result;
     }
@@ -339,7 +328,7 @@ StepResult World::Step(const Command& cmd) {
         return result;
     }
 
-    const ActorState& actor = state_.actors[cmd.actor];
+    ActorState& actor = state_.actors[cmd.actor];
     if (actor.hp <= 0 || actor.hasEndedTurn) {
         result.code = StepCode::NotYourTurn;
         return result;
@@ -376,9 +365,41 @@ StepResult World::Step(const Command& cmd) {
         return result;
     }
 
-    // TODO: 校验通过后的出牌结算（EffectResolver.Apply + DeckOps::DiscardCard
-    //            + 能量扣除）。结算没写，这里不假装成功。
-    result.code = StepCode::InternalError;
+    // 校验全过，开始改状态：先扣能量，再逐条效果逐目标结算，最后进弃牌堆。
+    // 任何一次原子效果判出终局就立即停（docs/01 §3.4），但牌照样进弃牌堆，
+    // 保证 hand + draw + discard 守恒。
+    if (card.cost > 0) {
+        const std::int16_t energyBefore = actor.energy;
+        actor.energy = static_cast<std::int16_t>(actor.energy - card.cost);
+        if (Event* event = Emit(result, EventType::EnergyChanged, cmd.actor, cmd.actor)) {
+            event->amount = static_cast<std::int16_t>(actor.energy - energyBefore);
+            event->index = static_cast<std::uint8_t>(actor.energy);
+        }
+    }
+
+    ActorId targets[kMaxActors]{};
+    bool battleOver = false;
+    for (std::uint8_t e = 0; e < card.effectCount && !battleOver; ++e) {
+        const EffectDef& effect = card.effects[e];
+        const std::uint8_t count =
+            ExpandTargets(state_, cmd.actor, effect.target, cmd.target, targets);
+        for (std::uint8_t t = 0; t < count; ++t) {
+            EffectResolver::Apply(state_, cmd.actor, targets[t], effect, result,
+                                  card.lifestealPct);
+            if (state_.outcome != Outcome::Ongoing) {
+                battleOver = true;
+                break;
+            }
+        }
+    }
+
+    DeckOps::DiscardCard(state_.actors[cmd.actor], cmd.handIndex);
+    if (Event* event = Emit(result, EventType::CardMoved, cmd.actor, cmd.actor)) {
+        event->card = cardId;
+        event->index = cmd.handIndex;
+        event->amount = 1;
+        event->movedToDiscard = true;
+    }
     return result;
 }
 

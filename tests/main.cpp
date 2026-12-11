@@ -3,8 +3,18 @@
 #include <iterator>
 
 void Test_Damage_Placeholder();
-void Test_Poison_Placeholder();
 void Test_Deck_Placeholder();
+void Test_Effect_Shield();
+void Test_Effect_Energy();
+void Test_Effect_Poison();
+void Test_Effect_HealBelowHalf();
+void Test_Effect_HealIgnoredAtFullHp();
+void Test_Poison_TickAtEnemyTurn();
+void Test_Poison_ShieldAbsorbs();
+void Test_Poison_VulnerableNoAmplification();
+void Test_Poison_RegenHealsBelowHalf();
+void Test_Poison_RegenWaitsAboveHalf();
+void Test_Poison_PlayerDiesFromPoison();
 void Test_Turn_InvalidWorld();
 void Test_Turn_CreateRejectsBadConfig();
 void Test_Turn_InvalidActor();
@@ -31,8 +41,18 @@ void Test_Content_Phase();
 int main() {
     const tests::TestCase cases[] = {
         {"damage", Test_Damage_Placeholder},
-        {"poison", Test_Poison_Placeholder},
         {"deck", Test_Deck_Placeholder},
+        {"card:shield", Test_Effect_Shield},
+        {"card:energy", Test_Effect_Energy},
+        {"card:poison", Test_Effect_Poison},
+        {"card:heal", Test_Effect_HealBelowHalf},
+        {"card:heal-full", Test_Effect_HealIgnoredAtFullHp},
+        {"poison:enemy-turn", Test_Poison_TickAtEnemyTurn},
+        {"poison:shield-absorbs", Test_Poison_ShieldAbsorbs},
+        {"poison:vulnerable-no-amp", Test_Poison_VulnerableNoAmplification},
+        {"poison:regen-below-half", Test_Poison_RegenHealsBelowHalf},
+        {"poison:regen-waits", Test_Poison_RegenWaitsAboveHalf},
+        {"poison:player-dies", Test_Poison_PlayerDiesFromPoison},
         {"turn:invalid-world", Test_Turn_InvalidWorld},
         {"turn:create-bad-config", Test_Turn_CreateRejectsBadConfig},
         {"turn:invalid-actor", Test_Turn_InvalidActor},

@@ -45,6 +45,7 @@
     <ClInclude Include="..\core\include\core\Run.h" />
     <ClInclude Include="..\core\include\core\Types.h" />
     <ClInclude Include="..\core\src\BattleModules.h" />
+    <ClInclude Include="..\core\src\BattleShared.h" />
     <ClInclude Include="..\core\src\Rng.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
