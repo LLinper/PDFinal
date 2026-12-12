@@ -153,7 +153,7 @@ void Test_Damage_Placeholder() {
     const World deadAttackerWorld = CraftWorld(
         MakeConfig(1, 0, 0), 110,
         [](BattleState& state) {
-            state.actors[0].hp = 0;
+            KillPlayer(state, 0);
         });
 
     CHECK(!deadAttackerWorld.PreviewDamage(

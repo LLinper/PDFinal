@@ -85,6 +85,20 @@ inline void SetStatus(core::ActorState& actor, core::StatusId id, std::int16_t l
     actor.status[static_cast<std::uint8_t>(id)].layers = layers;
 }
 
+// 造"已倒下"的局面：手牌必须清空（docs/01 §3.5 第 3 条），否则快照过不了 Load 校验。
+// 和 DownActor 同一口径：手牌进弃牌堆、标记已结束回合、血量归 0。
+// 注意：`Create` 真抽牌之后，"只把 hp 设成 0"的造局已经不合法了。
+inline void KillPlayer(core::BattleState& state, std::uint8_t player) {
+    core::ActorState& actor = state.actors[player];
+    for (std::uint8_t i = 0; i < actor.handCount; ++i) {
+        actor.discard[actor.discardCount] = actor.hand[i];
+        ++actor.discardCount;
+    }
+    actor.handCount = 0;
+    actor.hp = 0;
+    actor.hasEndedTurn = true;
+}
+
 inline std::int16_t Layers(const core::ActorState& actor, core::StatusId id) {
     return actor.status[static_cast<std::uint8_t>(id)].layers;
 }

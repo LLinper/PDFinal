@@ -309,8 +309,7 @@ void Test_Outcome_Victory() {
 // 敌人选目标只从存活玩家中挑：0 号倒下时选 1 号。
 void Test_Enemy_SkipsDeadPlayer() {
     const World world = tests::CraftWorld(MakeConfig(2, 0, 0), 92, [](BattleState& state) {
-        state.actors[0].hp = 0;
-        state.actors[0].hasEndedTurn = true;
+        tests::KillPlayer(state, 0);
     });
     CHECK(world.State().actors[kEnemyActorBase].intentTarget == 0);  // 建局时 0 号还活着
 
@@ -377,8 +376,7 @@ void Test_Enemy_MultipleEnemiesAct() {
 // 意图指的那名玩家已经倒下：出手时不会打在死人身上（docs/02 §2.8「目标死了」）。
 void Test_Enemy_RetargetsWhenTargetDies() {
     const World world = tests::CraftWorld(MakeConfig(2, 0, 0), 96, [](BattleState& state) {
-        state.actors[0].hp = 0;  // 0 号倒下，但敌人意图还指着它
-        state.actors[0].hasEndedTurn = true;
+        tests::KillPlayer(state, 0);  // 0 号倒下，但敌人意图还指着它
         state.actors[kEnemyActorBase].intentTarget = 0;
     });
 
