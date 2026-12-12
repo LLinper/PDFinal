@@ -33,8 +33,10 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\net\LanSession.cpp" />
     <ClCompile Include="..\net\ProtocolFrame.cpp" />
     <ClCompile Include="..\net\ProtocolMessage.cpp" />
+    <ClInclude Include="..\net\LanSession.h" />
     <ClInclude Include="..\net\ProtocolFrame.h" />
     <ClInclude Include="..\net\ProtocolMessage.h" />
   </ItemGroup>
