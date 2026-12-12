@@ -34,7 +34,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\net\ProtocolFrame.cpp" />
+    <ClCompile Include="..\net\ProtocolMessage.cpp" />
     <ClInclude Include="..\net\ProtocolFrame.h" />
+    <ClInclude Include="..\net\ProtocolMessage.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="core.vcxproj">

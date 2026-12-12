@@ -81,6 +81,10 @@ void Test_Protocol_Fragmentation();
 void Test_Protocol_Coalescing();
 void Test_Protocol_InvalidHeader();
 void Test_Protocol_PayloadLimit();
+void Test_Protocol_HandshakePayloads();
+void Test_Protocol_RequestPayload();
+void Test_Protocol_BattleStartPayload();
+void Test_Protocol_ResponsePayloads();
 
 void Test_Content_Validate();
 void Test_Content_Count();
@@ -168,6 +172,10 @@ int main() {
         {"protocol.coalescing", Test_Protocol_Coalescing},
         {"protocol.invalid-header", Test_Protocol_InvalidHeader},
         {"protocol.payload-limit", Test_Protocol_PayloadLimit},
+        {"protocol.handshake-payloads", Test_Protocol_HandshakePayloads},
+        {"protocol.request-payload", Test_Protocol_RequestPayload},
+        {"protocol.battle-start-payload", Test_Protocol_BattleStartPayload},
+        {"protocol.response-payloads", Test_Protocol_ResponsePayloads},
         {"content", Test_Content_Validate},
         {"content.count", Test_Content_Count},
         {"content.pool", Test_Content_Pool},
