@@ -10,6 +10,27 @@ game/
 └─ Resources/    图片、字体（先用色块占位，课程不要求美术）
 ```
 
+## 构建与启动
+
+先按 [引擎说明](../third_party/README.md) 编好 Cocos2d-x 3.17.2 Win32。默认在 `third_party/cocos2d-x-3.17.2` 查找引擎。引擎装在其他位置时，在 Visual Studio 开发人员 PowerShell 中设置 `COCOS2DX_ROOT`。
+
+```powershell
+$env:COCOS2DX_ROOT = 'D:\PDFinal-engine\cocos2d-x-3.17.2'
+msbuild .\proj.win32\game.vcxproj /p:Configuration=Debug /p:Platform=Win32
+Start-Process .\bin\Debug\game.exe
+```
+
+Release 使用相同的步骤，把两处 `Debug` 换成 `Release`。工程会复制当前配置的引擎 DLL 和 `Resources`。在 Visual Studio 中也可以右键解决方案里的 `game` 项目单独生成。默认的解决方案生成只编译 `core`、`net` 和 `tests`，以便在未安装引擎的机器上继续开发规则和协议。
+
+主菜单可以用鼠标或键盘进入两条场景流程。联机大厅的「选角预览」用于走查场景切换。需要自动验证时，运行下方命令。测试会打开游戏窗口，触发两条路径的键盘操作，确认场景顺序后退出。
+
+```powershell
+$run = Start-Process .\bin\Debug\game.exe -ArgumentList '--scene-smoke' -Wait -PassThru
+$run.ExitCode
+```
+
+退出码 `0` 表示通过。中文字体使用 [Noto Sans SC Regular](https://github.com/notofonts/noto-cjk/blob/main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf)，许可证随字体放在 `Resources/fonts/OFL.txt`。
+
 ## 场景（与主线一一对应）
 
 | 场景 | 职责 | 主要接口 |
@@ -47,13 +68,13 @@ game/
 
 ## 待填清单
 
-- [ ] 六个场景骨架 + 场景切换（单机 / 联机两套串法）
+- [x] 六个场景骨架 + 场景切换（单机 / 联机两套串法）
 - [ ] 战斗界面（色块占位即可）：自己的手牌、敌人意图、血条/盾条
 - [ ] 事件 → 动画队列
 - [ ] 卡面与预览显示（两个结构体 → 屏幕上的 `6(+2)`、总伤、破盾、掉血）
 - [ ] 地图界面：读 `Adventure::State()` 画节点与分支，选节点、三选一弹窗
 - [ ] 联机大厅：建房、加入、Ready、等待对手
 - [ ] 联机模式下"用快照刷界面"的分支
-- [ ] `Resources/` 资源清单与中文字体
+- [x] `Resources/` 中文字体与许可证
 
 接口见 [../docs/01_接口约定.md](../docs/01_接口约定.md) §4–6，操作方式见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md) §3.5。
