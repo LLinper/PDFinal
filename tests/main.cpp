@@ -78,6 +78,7 @@ void Test_Snapshot_RejectsBadContent();
 void Test_Snapshot_RejectsDeadHand();
 void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
+void Test_Lan_GuestMatchesHost();
 void Test_Adventure_Placeholder();
 void Test_Protocol_Header();
 void Test_Protocol_Fragmentation();
@@ -168,6 +169,7 @@ int main() {
         {"snapshot.dead-hand", Test_Snapshot_RejectsDeadHand},
         {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
+        {"lan:guest-replays", Test_Lan_GuestMatchesHost},
         {"adventure", Test_Adventure_Placeholder},
         {"protocol.header", Test_Protocol_Header},
         {"protocol.fragmentation", Test_Protocol_Fragmentation},

@@ -136,3 +136,52 @@ void Test_Snapshot_ChecksumIgnoresSlots() {
     CHECK(world.Load(dirty));
     CHECK(world.IsValid());
 }
+
+// --- A5 联机确定性：主机算、客机只吃快照 ---------------------------------------
+
+namespace {
+
+Command EndTurn(ActorId actor) {
+    Command cmd{};
+    cmd.verb = Verb::EndTurn;
+    cmd.actor = actor;
+    return cmd;
+}
+
+}  // namespace
+
+// A5 联机确定性：同 seed 的两个 World（等价于两台机器）跑同一条命令脚本，逐 Step 比
+// 快照校验和与 rngState；再单独比"客机只 Load、不自己算"这条路径。
+// 这条脚本覆盖三类随机消耗点（docs/01 §9）：开战洗牌（用点 2）、抽牌堆空后洗回弃牌堆
+// （用点 3）、敌人选目标（用点 5）。每回合两名玩家各抽 5 张，谁多摇或少摇一次，
+// rngState 就分叉、checksum 立刻不等。
+void Test_Lan_GuestMatchesHost() {
+    constexpr std::uint32_t seed = 20261212;
+    World host = World::Create(MakeConfig(2), seed);
+    World mirror = World::Create(MakeConfig(2), seed);  // 另一台机器
+    CHECK(host.IsValid());
+    CHECK(SnapshotChecksum(mirror.State()) == SnapshotChecksum(host.State()));
+
+    World guest;  // 客机不自己算，只 Load
+    CHECK(guest.Load(host.Save()));
+    CHECK(guest.State().rngState == host.State().rngState);
+
+    for (int round = 0; round < 3; ++round) {
+        for (ActorId player = 0; player < 2; ++player) {
+            const Command cmd = EndTurn(player);
+            CHECK(host.Step(cmd).code == StepCode::Ok);
+            CHECK(mirror.Step(cmd).code == StepCode::Ok);
+            CHECK(SnapshotChecksum(mirror.State()) == SnapshotChecksum(host.State()));
+            CHECK(mirror.State().rngState == host.State().rngState);
+
+            CHECK(guest.Load(host.Save()));
+            CHECK(SnapshotChecksum(guest.State()) == SnapshotChecksum(host.State()));
+            CHECK(guest.State().rngState == host.State().rngState);
+            CHECK(guest.Save().checksum == host.Save().checksum);
+        }
+    }
+
+    // 真消耗过随机数，否则上面那些相等全是空转
+    CHECK(host.State().rngState != seed);
+    CHECK(host.State().round == 4);
+}
