@@ -50,6 +50,8 @@ inline std::uint32_t ChecksumOf(const core::BattleState& state) {
     return core::SnapshotChecksum(state);
 }
 
+// 逐字节比较：只适合比较"同一份拷贝"，别拿它判断两局是否等价——
+// `BattleState` 有填充字节，Release 下两边填充可能不同，memcmp 会假红（docs/01 §7 要折叠校验和）。
 inline bool SameState(const core::BattleState& left, const core::BattleState& right) {
     return std::memcmp(&left, &right, sizeof(core::BattleState)) == 0;
 }

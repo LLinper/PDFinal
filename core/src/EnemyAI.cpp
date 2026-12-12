@@ -1,10 +1,10 @@
 // EnemyAI.cpp —— 敌人意图（A 写）
 //
-// 规则来源：docs/02 §2.8（意图提前一回合可见、固定序列出招、按 phaseHpPct 切第二阶段）。
+// 规则来源：docs/02 §2.8（意图提前一回合可见、固定序列出招、按 phaseHpPct 切第二阶段、
+// 目标只在存活玩家里挑）。
 //
-// 还没接的一处：随机选目标要 `Rng::Next` / `Rng::Range`，而这两个函数的实现按约定
-// 放在 DeckOps.cpp 里、目前还没写，谁引用谁 LNK2019。所以现在先取"下标最小的存活
-// 玩家"，等 Rng 落地再换成随机（顺便对齐 docs/01 §9 的随机消耗顺序）。
+// 目标选择用 `battle::PickRandomLivingPlayer`：`Rng` 已由 DeckOps.cpp 落地（12-12），
+// 随机数消费顺序按 docs/01 §9 用点 4、5 走，A5 对消耗顺序时要盯这条路径。
 #include "BattleModules.h"
 
 #include <cstdint>
@@ -14,18 +14,6 @@
 namespace core {
 
 using namespace battle;
-
-namespace {
-
-ActorId PickTarget(const BattleState& state) {
-    // TODO: 这里要随机挑一个存活玩家。Rng::Next / Rng::Range 只有声明，
-    //       实现按约定在 DeckOps.cpp、还没落地，引用会 LNK2019；
-    //       先取下标最小的存活玩家（battle::PickLivingPlayer），
-    //       等 Rng 落地换成随机（对齐 docs/01 §9）。
-    return PickLivingPlayer(state);
-}
-
-}  // namespace
 
 void EnemyAI::UpdateIntent(BattleState& state, ActorId enemy, StepResult& result) {
     ActorState& actor = state.actors[enemy];
@@ -63,7 +51,7 @@ void EnemyAI::UpdateIntent(BattleState& state, ActorId enemy, StepResult& result
     }
 
     actor.intent = intent;
-    actor.intentTarget = PickTarget(state);
+    actor.intentTarget = PickRandomLivingPlayer(state);
 
     ++actor.enemyScriptIndex;
     if (actor.enemyScriptIndex >= static_cast<std::uint16_t>(begin + count)) {

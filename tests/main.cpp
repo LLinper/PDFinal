@@ -58,6 +58,8 @@ void Test_Enemy_IntentNextRound();
 void Test_Enemy_IntentWraps();
 void Test_Enemy_PhaseTwo();
 void Test_Enemy_SkipsDeadPlayer();
+void Test_Enemy_RandomTargetDeterministic();
+void Test_Enemy_RandomTargetHitsBoth();
 void Test_Outcome_Victory();
 void Test_Enemy_ShieldAction();
 void Test_Event_RoundPhases();
@@ -146,6 +148,8 @@ int main() {
         {"enemy:intent-wraps", Test_Enemy_IntentWraps},
         {"enemy:phase-two", Test_Enemy_PhaseTwo},
         {"enemy:skips-dead", Test_Enemy_SkipsDeadPlayer},
+        {"enemy:random-target-deterministic", Test_Enemy_RandomTargetDeterministic},
+        {"enemy:random-target-hits-both", Test_Enemy_RandomTargetHitsBoth},
         {"outcome:victory", Test_Outcome_Victory},
         {"enemy:shield-action", Test_Enemy_ShieldAction},
         {"event:round-phases", Test_Event_RoundPhases},

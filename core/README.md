@@ -66,14 +66,14 @@ core/
 - [x] `World` 编排：`Create`（含第一个 `PlayerStart`）、`Step`（七级错误码 + 事务性）、`Save` / `Load`（版本 + checksum + 内容引用）
 - [x] `TurnEngine`：五阶段、单人结束结算、敌人回合、轮次切换
 - [x] `EffectResolver`：护盾 / 治疗 / 能量 / 抽牌 / 状态，外加 `PreviewSupport`；伤害只留入口，转给 `DamageResolver`
-- [x] `EnemyAI`：固定序列、循环、`phaseHpPct` 切二阶段
+- [x] `EnemyAI`：固定序列、循环、`phaseHpPct` 切二阶段、目标从存活玩家里随机挑
 - [x] 预览：`CardFaceDamage` / `PreviewDamage` / `PreviewSupport`（与结算共用同一段计算）
 - [x] 死亡与终局检查点：每个原子效果后判一次，失败优先（`docs/01` §3.4）
 - [x] 首轮顺序：先全队清盾，再发「战斗开始」护盾，再逐个玩家回合开始
 - [x] 单人结束回合：只结算点的那个人，其余人继续
 - [x] `DeckOps`：抽牌、弃牌、洗回、手牌上限（组员实现，12-12；`Draw` 从堆尾取，空堆时把弃牌堆洗回）
 - [x] `DamageResolver`：伤害八步（含护盾吸收、吸血、上限截断）；「回合结束」遗物直伤**不进**八步，走 `DealRawDamage`
-- [ ] `Rng::Next / Range`：实现在 `DeckOps.cpp`，未落地；敌人随机选目标因此接不上
+- [x] `Rng::Next / Range`：xorshift32 + 拒绝采样（`DeckOps.cpp`）；随机用点按 `docs/01` §9 接上（洗牌 / 抽牌 / 敌人选目标）
 - [ ] `Adventure`（地图、继承、三选一）
 
 ## 自检

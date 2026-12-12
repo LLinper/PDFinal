@@ -153,8 +153,9 @@ void RunEnemyTurn(BattleState& state, StepResult& result) {
         if (actor.intent < kIntentCount) {
             // 意图指的那名玩家已经倒下 → 在存活玩家里重选一个再出手，
             // 不能让这一招静默落空（docs/02 §2.8「目标死了」）。
+            // 重选也要摇号，和 EnemyAI 用同一条随机流（docs/01 §9 用点 5）。
             if (!Alive(state, actor.intentTarget)) {
-                actor.intentTarget = PickLivingPlayer(state);
+                actor.intentTarget = PickRandomLivingPlayer(state);
             }
             const IntentDef& intent = kIntents[actor.intent];
             for (std::uint8_t e = 0; e < intent.effectCount; ++e) {
@@ -182,7 +183,11 @@ void RunEnemyTurn(BattleState& state, StepResult& result) {
             }
         }
 
-        EnemyAI::UpdateIntent(state, enemy, result);
+        // 出手的敌人死了（中毒把自己毒死）：它的意图作废，不推进、也不消耗随机数
+        // （docs/02 §2.8「出手的敌人死了」）。
+        if (Alive(state, enemy)) {
+            EnemyAI::UpdateIntent(state, enemy, result);
+        }
     }
 
     state.phase = Phase::PlayerStart;

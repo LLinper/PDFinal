@@ -306,16 +306,50 @@ void Test_Outcome_Victory() {
     CHECK(playing.State().phase == Phase::BattleOver);
 }
 
-// 敌人选目标只从存活玩家中挑：0 号倒下时选 1 号。
+// 敌人选目标只从存活玩家中挑：0 号倒下时，重选也只能落到 1 号。
 void Test_Enemy_SkipsDeadPlayer() {
     const World world = tests::CraftWorld(MakeConfig(2, 0, 0), 92, [](BattleState& state) {
         tests::KillPlayer(state, 0);
     });
-    CHECK(world.State().actors[kEnemyActorBase].intentTarget == 0);  // 建局时 0 号还活着
+    // 建局时两人都活着，目标随机（可能是 0 也可能是 1），这里只要求它是存活玩家
+    const ActorId atStart = world.State().actors[kEnemyActorBase].intentTarget;
+    CHECK(atStart == 0 || atStart == 1);
 
     World playing = world;
     CHECK(playing.Step(EndTurn(1)).code == StepCode::Ok);
-    CHECK(playing.State().actors[kEnemyActorBase].intentTarget == 1);
+    CHECK(playing.State().actors[kEnemyActorBase].intentTarget == 1);  // 只剩 1 号活着
+}
+
+// 选目标是真的摇号：同一 seed 两遍完全一致（A1 判据「同种子两遍一致」）。
+void Test_Enemy_RandomTargetDeterministic() {
+    World a = World::Create(MakeConfig(2), 97);
+    World b = World::Create(MakeConfig(2), 97);
+    CHECK(SnapshotChecksum(a.State()) == SnapshotChecksum(b.State()));
+
+    for (int round = 0; round < 3; ++round) {
+        CHECK(a.Step(EndTurn(0)).code == StepCode::Ok);
+        CHECK(b.Step(EndTurn(0)).code == StepCode::Ok);
+        CHECK(a.Step(EndTurn(1)).code == StepCode::Ok);
+        CHECK(b.Step(EndTurn(1)).code == StepCode::Ok);
+        CHECK(SnapshotChecksum(a.State()) == SnapshotChecksum(b.State()));
+    }
+    CHECK(SnapshotChecksum(a.State()) == SnapshotChecksum(b.State()));  // 逐轮再比一次收尾
+}
+
+// 两个活着的玩家会被轮流点名，不是永远打 0 号（换掉"取最小下标"的验收线）。
+void Test_Enemy_RandomTargetHitsBoth() {
+    World world = World::Create(MakeConfig(2), 98);
+    bool sawZero = false;
+    bool sawOne = false;
+    for (int round = 0; round < 6; ++round) {
+        const ActorId target = world.State().actors[kEnemyActorBase].intentTarget;
+        sawZero = sawZero || target == 0;
+        sawOne = sawOne || target == 1;
+        CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+        CHECK(world.Step(EndTurn(1)).code == StepCode::Ok);
+    }
+    CHECK(sawZero);
+    CHECK(sawOne);
 }
 
 // 敌人的加盾招式（E00 第 2 招「戒备」+8 盾）：不需要伤害八步也能验证执行链路。
