@@ -46,7 +46,9 @@ void Test_Poison_TickAtEnemyTurn() {
 // 中毒可以被护盾完全吸收：玩家 2 层（4 点）+ 5 盾 → 血不掉。
 // （下一轮开盘会清盾，所以只断言血量与层数，不断言剩下的盾。）
 void Test_Poison_ShieldAbsorbs() {
-    const core::World world = CraftWorld(MakeConfig(1), 42, [](core::BattleState& state) {
+    // 两人局：EndTurn(0) 把操作权交给 1 号，不进敌人回合，血量断言不会被敌人出手搅浑
+    const core::World world =
+        CraftWorld(MakeTwoPlayerConfig(), 42, [](core::BattleState& state) {
         SetStatus(state.actors[0], StatusId::Poison, 2);
         state.actors[0].shield = 5;
     });
@@ -62,7 +64,8 @@ void Test_Poison_ShieldAbsorbs() {
 
 // 脆弱不放大中毒：2 层 = 4 点，不是 6 点；同时脆弱自己回合结束 −1。
 void Test_Poison_VulnerableNoAmplification() {
-    const core::World world = CraftWorld(MakeConfig(1), 43, [](core::BattleState& state) {
+    const core::World world =
+        CraftWorld(MakeTwoPlayerConfig(), 43, [](core::BattleState& state) {
         SetStatus(state.actors[0], StatusId::Poison, 2);
         SetStatus(state.actors[0], StatusId::Vulnerable, 5);
     });
@@ -78,7 +81,8 @@ void Test_Poison_VulnerableNoAmplification() {
 
 // Regen：血量低于 50% 时消耗 1 层回 3 点。
 void Test_Poison_RegenHealsBelowHalf() {
-    const core::World world = CraftWorld(MakeConfig(1), 44, [](core::BattleState& state) {
+    const core::World world =
+        CraftWorld(MakeTwoPlayerConfig(), 44, [](core::BattleState& state) {
         core::ActorState& player = state.actors[0];
         player.hp = static_cast<std::int16_t>(player.maxHp / 4);
         SetStatus(player, StatusId::Regen, 1);
@@ -95,7 +99,8 @@ void Test_Poison_RegenHealsBelowHalf() {
 
 // Regen 在血量 >= 50% 时不触发，层数留着。
 void Test_Poison_RegenWaitsAboveHalf() {
-    const core::World world = CraftWorld(MakeConfig(1), 45, [](core::BattleState& state) {
+    const core::World world =
+        CraftWorld(MakeTwoPlayerConfig(), 45, [](core::BattleState& state) {
         SetStatus(state.actors[0], StatusId::Regen, 2);
     });
     const std::int16_t hpBefore = world.State().actors[0].hp;
@@ -130,7 +135,9 @@ void Test_Poison_PlayerDiesFromPoison() {
 
 // 中毒掉血的伤害事件字段：amount = shieldAbsorbed + hpLost（01 §5 恒等式）。
 void Test_Event_DamageFields() {
-    const core::World world = CraftWorld(MakeConfig(1), 47, [](core::BattleState& state) {
+    // 两人局：整条 Step 里只会出现中毒这一条打 0 号的伤害事件，不会被敌人那一击混进来
+    const core::World world =
+        CraftWorld(MakeTwoPlayerConfig(), 47, [](core::BattleState& state) {
         SetStatus(state.actors[0], StatusId::Poison, 2);
         state.actors[0].shield = 5;
     });

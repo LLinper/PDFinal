@@ -119,8 +119,10 @@ inline void DownActor(BattleState& state, ActorId index, StepResult& result) {
 }
 
 // 中毒 / 遗物直伤这种"不走伤害八步"的掉血：护盾照常挡，脆弱不放大（docs/02 §2.3）。
+// source 只管事件归属（表现层飘字挂谁头上）：中毒没有出手人，传 kNoActor；
+// 遗物是"谁带的谁触发"，传持有者。
 inline void DealRawDamage(BattleState& state, ActorId target, std::int16_t amount,
-                          StepResult& result) {
+                          StepResult& result, ActorId source = kNoActor) {
     if (amount <= 0 || !Alive(state, target)) {
         return;
     }
@@ -130,7 +132,7 @@ inline void DealRawDamage(BattleState& state, ActorId target, std::int16_t amoun
     const std::int16_t remaining = static_cast<std::int16_t>(amount - absorbed);
     const std::int16_t hpLost = remaining < actor.hp ? remaining : actor.hp;
     actor.hp = static_cast<std::int16_t>(actor.hp - hpLost);
-    if (Event* event = Emit(result, EventType::Damage, kNoActor, target)) {
+    if (Event* event = Emit(result, EventType::Damage, source, target)) {
         event->amount = amount;
         event->amountBase = amount;
         event->amountBonus = 0;
@@ -193,6 +195,30 @@ inline ActorId PickLivingPlayer(const BattleState& state) {
         }
     }
     return kNoActor;
+}
+
+// 敌人选目标：只在存活玩家里摇一个（docs/02 §2.8「只在还活着的玩家中挑」）。
+// 只有一个活人时不摇、也不耗随机数；两个以上才消费 Rng，并把 rngState 写回快照
+// （docs/01 §9 用点 5：敌人每回合选目标）。顺序一变，同 seed 的结果就变。
+inline ActorId PickRandomLivingPlayer(BattleState& state) {
+    ActorId living[kMaxPlayers]{};
+    std::uint8_t count = 0;
+    for (std::uint8_t i = 0; i < state.playerCount; ++i) {
+        const ActorId slot = static_cast<ActorId>(kPlayerActorBase + i);
+        if (Alive(state, slot)) {
+            living[count++] = slot;
+        }
+    }
+    if (count == 0) {
+        return kNoActor;
+    }
+    if (count == 1) {
+        return living[0];
+    }
+    Rng rng{state.rngState};
+    const ActorId picked = living[rng.Range(count)];
+    state.rngState = rng.state;
+    return picked;
 }
 
 }  // namespace battle

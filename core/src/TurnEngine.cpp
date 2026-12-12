@@ -3,8 +3,8 @@
 // 五阶段（docs/02 §2.1）：① PlayerStart ② PlayerAction ③ 单人 PlayerEnd
 // ④ EnemyTurn ⑤ 判断。② 是唯一能接命令的阶段，其余都由 Advance 推。
 //
-// 还缺的只有伤害八步本体（DamageResolver::Compute，组员实现）：敌人意图执行与
-// 「回合结束」遗物伤害都走它，所以伤害类用例还要等那一块。
+// 伤害八步本体在 DamageResolver::Compute（组员实现）：敌人意图与卡牌都走它；
+// 「回合结束」遗物伤害是直伤，走 DealRawDamage，不经过八步（docs/02 §2.7）。
 #include "BattleModules.h"
 
 #include <cstdint>
@@ -153,8 +153,9 @@ void RunEnemyTurn(BattleState& state, StepResult& result) {
         if (actor.intent < kIntentCount) {
             // 意图指的那名玩家已经倒下 → 在存活玩家里重选一个再出手，
             // 不能让这一招静默落空（docs/02 §2.8「目标死了」）。
+            // 重选也要摇号，和 EnemyAI 用同一条随机流（docs/01 §9 用点 5）。
             if (!Alive(state, actor.intentTarget)) {
-                actor.intentTarget = PickLivingPlayer(state);
+                actor.intentTarget = PickRandomLivingPlayer(state);
             }
             const IntentDef& intent = kIntents[actor.intent];
             for (std::uint8_t e = 0; e < intent.effectCount; ++e) {
@@ -182,7 +183,11 @@ void RunEnemyTurn(BattleState& state, StepResult& result) {
             }
         }
 
-        EnemyAI::UpdateIntent(state, enemy, result);
+        // 出手的敌人死了（中毒把自己毒死）：它的意图作废，不推进、也不消耗随机数
+        // （docs/02 §2.8「出手的敌人死了」）。
+        if (Alive(state, enemy)) {
+            EnemyAI::UpdateIntent(state, enemy, result);
+        }
     }
 
     state.phase = Phase::PlayerStart;
@@ -243,6 +248,15 @@ void TurnEngine::EndPlayerTurn(BattleState& state, ActorId player, StepResult& r
         const std::uint8_t count =
             ExpandTargets(state, player, relic.effect.target, kNoActor, targets);
         for (std::uint8_t t = 0; t < count; ++t) {
+            // 遗物伤害是"直伤"：不走伤害八步，所以吃不到战意 / 角色加成，也不被脆弱放大
+            // （docs/02 §2.7「对全体敌人造成 3 点直伤」）。走 Apply 会变成 (3+2)×1.5。
+            if (relic.effect.verb == EffectVerb::Damage) {
+                DealRawDamage(state, targets[t], relic.effect.amount, result, player);
+                if (SettleOutcome(state, result)) {
+                    return;
+                }
+                continue;
+            }
             EffectResolver::Apply(state, player, targets[t], relic.effect, result);
             if (state.outcome != Outcome::Ongoing) {
                 return;

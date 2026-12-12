@@ -37,12 +37,21 @@ inline core::BattleConfig MakeConfig(std::uint8_t playerCount, std::uint16_t ene
     return cfg;
 }
 
+// 「只看玩家自己回合结束结算」用两人局：EndTurn(0) 只把操作权交给 1 号玩家，
+// 推不到敌人回合，所以"掉多少血 / 回多少血"这种绝对值断言不会被敌人出手污染。
+// 只摆状态、断事件、要看出手顺序的用例，用它是正解；要断言敌人回合的仍用 MakeConfig(1)。
+inline core::BattleConfig MakeTwoPlayerConfig(std::uint16_t enemyId = 0) {
+    return MakeConfig(2, enemyId);
+}
+
 // 快照校验和：直接调 core 里那一份（docs/01 §7）。
 // 别在这里再写一遍算法——审阅意见 1 就是"两端各算一遍、算法还不一样"的风险。
 inline std::uint32_t ChecksumOf(const core::BattleState& state) {
     return core::SnapshotChecksum(state);
 }
 
+// 逐字节比较：只适合比较"同一份拷贝"，别拿它判断两局是否等价——
+// `BattleState` 有填充字节，Release 下两边填充可能不同，memcmp 会假红（docs/01 §7 要折叠校验和）。
 inline bool SameState(const core::BattleState& left, const core::BattleState& right) {
     return std::memcmp(&left, &right, sizeof(core::BattleState)) == 0;
 }
@@ -76,6 +85,20 @@ inline void GiveHandCard(core::BattleState& state, std::uint8_t player, core::Ca
 
 inline void SetStatus(core::ActorState& actor, core::StatusId id, std::int16_t layers) {
     actor.status[static_cast<std::uint8_t>(id)].layers = layers;
+}
+
+// 造"已倒下"的局面：手牌必须清空（docs/01 §3.5 第 3 条），否则快照过不了 Load 校验。
+// 和 DownActor 同一口径：手牌进弃牌堆、标记已结束回合、血量归 0。
+// 注意：`Create` 真抽牌之后，"只把 hp 设成 0"的造局已经不合法了。
+inline void KillPlayer(core::BattleState& state, std::uint8_t player) {
+    core::ActorState& actor = state.actors[player];
+    for (std::uint8_t i = 0; i < actor.handCount; ++i) {
+        actor.discard[actor.discardCount] = actor.hand[i];
+        ++actor.discardCount;
+    }
+    actor.handCount = 0;
+    actor.hp = 0;
+    actor.hasEndedTurn = true;
 }
 
 inline std::int16_t Layers(const core::ActorState& actor, core::StatusId id) {

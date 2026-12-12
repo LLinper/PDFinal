@@ -19,6 +19,7 @@ void Test_Preview_EnergyCap();
 void Test_Preview_Unaffordable();
 void Test_Relic_CardPlayedAttack();
 void Test_Relic_CardPlayedNotAttack();
+void Test_Relic_TurnEndEmberPerPlayer();
 void Test_Event_CardMoved();
 void Test_Event_DamageFields();
 void Test_Event_ActorDowned();
@@ -58,6 +59,8 @@ void Test_Enemy_IntentNextRound();
 void Test_Enemy_IntentWraps();
 void Test_Enemy_PhaseTwo();
 void Test_Enemy_SkipsDeadPlayer();
+void Test_Enemy_RandomTargetDeterministic();
+void Test_Enemy_RandomTargetHitsBoth();
 void Test_Outcome_Victory();
 void Test_Enemy_ShieldAction();
 void Test_Event_RoundPhases();
@@ -76,6 +79,7 @@ void Test_Snapshot_RejectsBadContent();
 void Test_Snapshot_RejectsDeadHand();
 void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
+void Test_Lan_GuestMatchesHost();
 void Test_Adventure_Placeholder();
 void Test_Protocol_Header();
 void Test_Protocol_Fragmentation();
@@ -115,6 +119,7 @@ int main(int argc, char** argv) {
         {"preview:unaffordable", Test_Preview_Unaffordable},
         {"relic:card-played", Test_Relic_CardPlayedAttack},
         {"relic:card-played-not-attack", Test_Relic_CardPlayedNotAttack},
+        {"relic:turn-end-ember", Test_Relic_TurnEndEmberPerPlayer},
         {"event:card-moved", Test_Event_CardMoved},
         {"event:damage-fields", Test_Event_DamageFields},
         {"event:actor-downed", Test_Event_ActorDowned},
@@ -154,6 +159,8 @@ int main(int argc, char** argv) {
         {"enemy:intent-wraps", Test_Enemy_IntentWraps},
         {"enemy:phase-two", Test_Enemy_PhaseTwo},
         {"enemy:skips-dead", Test_Enemy_SkipsDeadPlayer},
+        {"enemy:random-target-deterministic", Test_Enemy_RandomTargetDeterministic},
+        {"enemy:random-target-hits-both", Test_Enemy_RandomTargetHitsBoth},
         {"outcome:victory", Test_Outcome_Victory},
         {"enemy:shield-action", Test_Enemy_ShieldAction},
         {"event:round-phases", Test_Event_RoundPhases},
@@ -172,6 +179,7 @@ int main(int argc, char** argv) {
         {"snapshot.dead-hand", Test_Snapshot_RejectsDeadHand},
         {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
+        {"lan:guest-replays", Test_Lan_GuestMatchesHost},
         {"adventure", Test_Adventure_Placeholder},
         {"protocol.header", Test_Protocol_Header},
         {"protocol.fragmentation", Test_Protocol_Fragmentation},
