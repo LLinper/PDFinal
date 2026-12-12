@@ -174,4 +174,60 @@ void Test_Damage_Placeholder() {
 
     CHECK(purePreview.valid);
     CHECK(SameState(before, world.State()));
+
+        // 15. 余烬固定伤害：不受角色加伤、遗物加伤和脆弱影响
+    const World emberWorld = CraftWorld(
+        MakeConfig(1, 0, 0), 112,
+        [](BattleState& state) {
+            // 装备战意和余烬
+            state.actors[0].relics[0] = 0;
+            state.actors[0].relics[1] = 3;
+            state.actors[0].relicCount = 2;
+
+            // 设置敌人两层脆弱，回合结束先消耗一层
+            SetStatus(
+                state.actors[kEnemyActorBase],
+                StatusId::Vulnerable, 2
+            );
+        });
+
+    const std::int16_t enemyHpBefore =
+        emberWorld.State().actors[kEnemyActorBase].hp;
+
+    World emberPlaying = emberWorld;
+
+    Command endTurn{};
+    endTurn.verb = Verb::EndTurn;
+    endTurn.actor = 0;
+
+    const StepResult emberResult = emberPlaying.Step(endTurn);
+
+    CHECK(emberResult.code == StepCode::Ok);
+
+    // 检查余烬造成的伤害事件
+    bool foundEmberDamage = false;
+
+    for (std::uint16_t i = 0; i < emberResult.eventCount; ++i) {
+        const Event& event = emberResult.events[i];
+
+        if (event.type == EventType::Damage &&
+            event.source == 0 &&
+            event.target == kEnemyActorBase) {
+
+            foundEmberDamage = true;
+
+            CHECK(event.amount == 3);
+            CHECK(event.amountBase == 3);
+            CHECK(event.amountBonus == 0);
+            CHECK(event.amountAmp == 0);
+        }
+    }
+
+    CHECK(foundEmberDamage);
+
+    // 检查敌人实际损失的生命值
+    CHECK(
+        emberPlaying.State().actors[kEnemyActorBase].hp
+        == enemyHpBefore - 3
+    );
 }
