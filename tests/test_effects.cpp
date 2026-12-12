@@ -28,6 +28,13 @@ core::Command PlayCard(core::ActorId actor, std::uint8_t handIndex, core::ActorI
     return cmd;
 }
 
+core::Command EndTurn(core::ActorId actor) {
+    core::Command cmd{};
+    cmd.verb = core::Verb::EndTurn;
+    cmd.actor = actor;
+    return cmd;
+}
+
 }  // namespace
 
 // 守卫的「防御」：1 费，护盾 = 攻击力 6 × 150% = 9，加上回合开始的 +3。
@@ -321,6 +328,30 @@ void Test_Relic_CardPlayedNotAttack() {
     core::World playing = world;
     CHECK(playing.Step(PlayCard(0, 0, core::kNoActor)).code == StepCode::Ok);
     CHECK(playing.State().actors[0].shield == 0);
+}
+
+// --- 遗物时机：回合结束（余烬，id 3） -----------------------------------------
+
+// 余烬是直伤：对全体敌人 3 点，走 DealRawDamage 不走伤害八步，
+// 所以战意的 +2 和敌人身上的脆弱都进不去（docs/02 §2.7）。
+// 两人局各带一件 → 各结算一次，一回合共 6 点（docs/02 第 280 行）。
+void Test_Relic_TurnEndEmberPerPlayer() {
+    const core::World world = CraftWorld(MakeConfig(2), 84, [](core::BattleState& state) {
+        for (std::uint8_t i = 0; i < 2; ++i) {
+            state.actors[i].relics[0] = 3;  // 余烬
+            state.actors[i].relics[1] = 0;  // 战意：+2 不该进直伤
+            state.actors[i].relicCount = 2;
+        }
+        SetStatus(state.actors[kEnemyActorBase], StatusId::Vulnerable, 2);  // 也不该 ×1.5
+    });
+    const std::int16_t hpBefore = world.State().actors[kEnemyActorBase].hp;
+
+    core::World playing = world;
+    CHECK(playing.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(playing.State().actors[kEnemyActorBase].hp == static_cast<std::int16_t>(hpBefore - 3));
+
+    CHECK(playing.Step(EndTurn(1)).code == StepCode::Ok);
+    CHECK(playing.State().actors[kEnemyActorBase].hp == static_cast<std::int16_t>(hpBefore - 6));
 }
 
 // 出牌要发一条 CardMoved（手牌 → 弃牌堆），表现层靠它播飞牌动画。

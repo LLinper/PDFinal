@@ -37,6 +37,13 @@ inline core::BattleConfig MakeConfig(std::uint8_t playerCount, std::uint16_t ene
     return cfg;
 }
 
+// 「只看玩家自己回合结束结算」用两人局：EndTurn(0) 只把操作权交给 1 号玩家，
+// 推不到敌人回合，所以"掉多少血 / 回多少血"这种绝对值断言不会被敌人出手污染。
+// 只摆状态、断事件、要看出手顺序的用例，用它是正解；要断言敌人回合的仍用 MakeConfig(1)。
+inline core::BattleConfig MakeTwoPlayerConfig(std::uint16_t enemyId = 0) {
+    return MakeConfig(2, enemyId);
+}
+
 // 快照校验和：直接调 core 里那一份（docs/01 §7）。
 // 别在这里再写一遍算法——审阅意见 1 就是"两端各算一遍、算法还不一样"的风险。
 inline std::uint32_t ChecksumOf(const core::BattleState& state) {

@@ -18,6 +18,7 @@ void Test_Preview_EnergyCap();
 void Test_Preview_Unaffordable();
 void Test_Relic_CardPlayedAttack();
 void Test_Relic_CardPlayedNotAttack();
+void Test_Relic_TurnEndEmberPerPlayer();
 void Test_Event_CardMoved();
 void Test_Event_DamageFields();
 void Test_Event_ActorDowned();
@@ -105,6 +106,7 @@ int main() {
         {"preview:unaffordable", Test_Preview_Unaffordable},
         {"relic:card-played", Test_Relic_CardPlayedAttack},
         {"relic:card-played-not-attack", Test_Relic_CardPlayedNotAttack},
+        {"relic:turn-end-ember", Test_Relic_TurnEndEmberPerPlayer},
         {"event:card-moved", Test_Event_CardMoved},
         {"event:damage-fields", Test_Event_DamageFields},
         {"event:actor-downed", Test_Event_ActorDowned},
