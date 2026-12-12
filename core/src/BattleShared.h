@@ -119,8 +119,10 @@ inline void DownActor(BattleState& state, ActorId index, StepResult& result) {
 }
 
 // 中毒 / 遗物直伤这种"不走伤害八步"的掉血：护盾照常挡，脆弱不放大（docs/02 §2.3）。
+// source 只管事件归属（表现层飘字挂谁头上）：中毒没有出手人，传 kNoActor；
+// 遗物是"谁带的谁触发"，传持有者。
 inline void DealRawDamage(BattleState& state, ActorId target, std::int16_t amount,
-                          StepResult& result) {
+                          StepResult& result, ActorId source = kNoActor) {
     if (amount <= 0 || !Alive(state, target)) {
         return;
     }
@@ -130,7 +132,7 @@ inline void DealRawDamage(BattleState& state, ActorId target, std::int16_t amoun
     const std::int16_t remaining = static_cast<std::int16_t>(amount - absorbed);
     const std::int16_t hpLost = remaining < actor.hp ? remaining : actor.hp;
     actor.hp = static_cast<std::int16_t>(actor.hp - hpLost);
-    if (Event* event = Emit(result, EventType::Damage, kNoActor, target)) {
+    if (Event* event = Emit(result, EventType::Damage, source, target)) {
         event->amount = amount;
         event->amountBase = amount;
         event->amountBonus = 0;
