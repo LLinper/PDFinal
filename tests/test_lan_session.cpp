@@ -150,6 +150,8 @@ void Test_Protocol_SessionRequests() {
     CHECK(host.Save().checksum == checksum);
 }
 
+int RunLanBattle(bool hosting, const char* address, std::uint16_t port, bool disconnect);
+
 int RunLanSmoke(int argc, char** argv) {
     std::uint16_t port = 0;
     if (std::strcmp(argv[1], "--lan-host") == 0 && argc == 3 && ParsePort(argv[2], port)) {
@@ -157,6 +159,15 @@ int RunLanSmoke(int argc, char** argv) {
     }
     if (std::strcmp(argv[1], "--lan-guest") == 0 && argc == 4 && ParsePort(argv[3], port) && port) {
         return RunGuest(argv[2], port);
+    }
+    const bool drop = std::strncmp(argv[1], "--lan-drop-", 11) == 0;
+    if (argc == 3 && ParsePort(argv[2], port) &&
+        (std::strcmp(argv[1], "--lan-battle-host") == 0 || std::strcmp(argv[1], "--lan-drop-host") == 0)) {
+        return RunLanBattle(true, nullptr, port, drop);
+    }
+    if (argc == 4 && ParsePort(argv[3], port) && port &&
+        (std::strcmp(argv[1], "--lan-battle-guest") == 0 || std::strcmp(argv[1], "--lan-drop-guest") == 0)) {
+        return RunLanBattle(false, argv[2], port, drop);
     }
     std::fprintf(stderr, "Usage: tests.exe --lan-host <port|0> or --lan-guest <IPv4> <port>\n");
     return 2;

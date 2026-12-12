@@ -22,7 +22,7 @@ Start-Process .\bin\Debug\game.exe
 
 Release 使用相同的步骤，把两处 `Debug` 换成 `Release`。工程会复制当前配置的引擎 DLL 和 `Resources`。在 Visual Studio 中也可以右键解决方案里的 `game` 项目单独生成。默认的解决方案生成只编译 `core`、`net` 和 `tests`，以便在未安装引擎的机器上继续开发规则和协议。
 
-主菜单可以用鼠标或键盘进入两条场景流程。联机大厅的「选角预览」用于走查场景切换。需要自动验证时，运行下方命令。测试会打开游戏窗口，触发两条路径的键盘操作，确认场景顺序后退出。
+主菜单可以用鼠标或键盘进入单机流程或联机大厅。需要自动验证时，运行下方命令。测试会打开窗口，走完单机场景并核对大厅入口和返回操作。
 
 ```powershell
 $run = Start-Process .\bin\Debug\game.exe -ArgumentList '--scene-smoke' -Wait -PassThru
@@ -30,6 +30,13 @@ $run.ExitCode
 ```
 
 退出码 `0` 表示通过。中文字体使用 [Noto Sans SC Regular](https://github.com/notofonts/noto-cjk/blob/main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf)，许可证随字体放在 `Resources/fonts/OFL.txt`。
+
+## C5 联机对战
+
+1. 双方运行同一版本的 `game.exe`，打开「局域网」。主机输入房间端口，点击「建房并准备」。
+2. 客机填写主机的局域网 IPv4 和相同端口，点击「加入并准备」。同机运行两个窗口可保留 `127.0.0.1`。
+3. 握手完成后，主机为战士，客机为法师。双方各带初始牌组和四件遗物。选中手牌后按需要选择目标，结束这一轮时点「结束回合」。
+4. 主机结算，客机载入快照并依次显示事件。分出胜负后跳到联机结算。一方退出会话时，另一方会收到提示并返回主菜单。
 
 ## 场景（与主线一一对应）
 
@@ -45,7 +52,7 @@ $run.ExitCode
 两条流程的差别就在场景串法：
 
 - 单机：`MainMenu → CharacterSelect → Map → Battle → (三选一) → Map → … → Result`
-- 联机：`MainMenu → Lobby → CharacterSelect → Battle → Result`（没有 `Map`）
+- 联机：`MainMenu → Lobby → Battle → Result`，本轮使用大厅中显示的固定角色。
 
 ## 硬规矩
 
@@ -73,8 +80,8 @@ $run.ExitCode
 - [ ] 事件 → 动画队列
 - [ ] 卡面与预览显示（两个结构体 → 屏幕上的 `6(+2)`、总伤、破盾、掉血）
 - [ ] 地图界面：读 `Adventure::State()` 画节点与分支，选节点、三选一弹窗
-- [ ] 联机大厅：建房、加入、Ready、等待对手
-- [ ] 联机模式下"用快照刷界面"的分支
+- [x] 联机大厅：建房、加入、Ready、等待对手
+- [x] 联机模式下用快照刷新界面并显示事件
 - [x] `Resources/` 中文字体与许可证
 
 接口见 [../docs/01_接口约定.md](../docs/01_接口约定.md) §4–6，操作方式见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md) §3.5。

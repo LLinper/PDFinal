@@ -62,6 +62,19 @@
 .\tests\run_lan_smoke.ps1 -Configuration Release
 ```
 
+## C5 战斗会话
+
+`BattleSession` 将握手、命令收发和战斗世界交给同一个会话对象。主机的操作通过 `HostRequests::HandleLocal` 结算。主机本机操作成功时，用 `requestId = 0` 的成功 `Response` 推送快照和事件。非零请求号仍用于客机请求与响应配对。双方使用同一版本的游戏包。
+
+客机收到较新的成功响应时先载入快照，再把事件交给界面。战斗期间使用短时轮询，未收到消息时可以继续等待。
+
+```powershell
+.\tests\run_lan_smoke.ps1 -Configuration Debug -Scenario Battle
+.\tests\run_lan_smoke.ps1 -Configuration Debug -Scenario Disconnect
+```
+
+完整战斗测试比较两个本机进程在开局及每次成功命令后的序列化快照。断线测试在开局后关闭客机连接，再检查主机收到断线通知。
+
 ## 硬规矩
 
 - 客机**不跑** `World::Step`，不自己算伤害、不自己判胜负；它只 `Load(snapshot)` 再按事件播动画。

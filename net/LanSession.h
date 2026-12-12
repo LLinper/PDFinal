@@ -47,6 +47,7 @@ private:
 
 // StartHost uses an already listening peer and an initial two-player world.
 LanError StartHost(LanPeer& peer, const core::World& world);
+LanError StartConnectedHost(LanPeer& peer, const core::World& world);
 LanError JoinHost(LanPeer& peer, const char* address, std::uint16_t port,
                   core::ActorId& actor, std::uint32_t& stateVersion, core::World& world);
 
@@ -57,8 +58,12 @@ public:
 
     // An empty result means the request sequence has a gap. Close the session.
     std::optional<Response> Handle(core::World& world, const Request& request);
+    Response HandleLocal(core::World& world, core::Command command);
+    std::uint32_t StateVersion() const { return stateVersion_; }
 
 private:
+    Response Step(core::World& world, std::uint32_t requestId, const core::Command& command);
+
     core::ActorId guestActor_;
     std::uint32_t stateVersion_ = 0;
     std::optional<Response> lastResponse_;

@@ -56,6 +56,7 @@
   <ItemGroup>
     <ClCompile Include="..\game\Classes\AppDelegate.cpp" />
     <ClCompile Include="..\game\Classes\MainWin32.cpp" />
+    <ClCompile Include="..\game\Classes\LanScenes.cpp" />
     <ClCompile Include="..\game\Classes\Scenes.cpp" />
     <ClInclude Include="..\game\Classes\AppDelegate.h" />
     <ClInclude Include="..\game\Classes\Scenes.h" />

@@ -1,6 +1,8 @@
 param(
     [ValidateSet('Debug', 'Release')]
-    [string]$Configuration = 'Debug'
+    [string]$Configuration = 'Debug',
+    [ValidateSet('Handshake', 'Battle', 'Disconnect')]
+    [string]$Scenario = 'Handshake'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,9 +12,14 @@ $hostErr = New-TemporaryFile
 $hostProcess = $null
 
 try {
+    $mode = @{
+        Handshake = '--lan'
+        Battle = '--lan-battle'
+        Disconnect = '--lan-drop'
+    }[$Scenario]
     $processOptions = @{
         FilePath = $exe
-        ArgumentList = '--lan-host', '0'
+        ArgumentList = "$mode-host", '0'
         PassThru = $true
         WindowStyle = 'Hidden'
         RedirectStandardOutput = $hostOut.FullName
@@ -33,11 +40,22 @@ try {
         throw 'Host did not report a port.'
     }
 
-    $guestState = @(& $exe --lan-guest 127.0.0.1 $port)
+    $guestState = @(& $exe "$mode-guest" 127.0.0.1 $port)
     if ($LASTEXITCODE -ne 0 -or -not $hostProcess.WaitForExit(5000) -or $hostProcess.ExitCode -ne 0) {
         throw 'The guest or host process failed the LAN smoke test.'
     }
-    $hostState = @(Get-Content -LiteralPath $hostOut.FullName | Where-Object { $_ -like 'round=*' })
+    $hostLog = @(Get-Content -LiteralPath $hostOut.FullName | Select-Object -Skip 1)
+    if ($Scenario -ne 'Handshake') {
+        if (($hostLog -join [Environment]::NewLine) -cne ($guestState -join [Environment]::NewLine)) {
+            throw 'The host and guest traces differ.'
+        }
+        if ($Scenario -eq 'Battle') {
+            Write-Output "Matched $($hostLog.Count - 1) serialized snapshots."
+        }
+        Write-Output $hostLog[-1]
+        return
+    }
+    $hostState = @($hostLog | Where-Object { $_ -like 'round=*' })
     if ($hostState.Count -ne 2 -or $guestState.Count -ne 2 -or
         $hostState[0] -ne $guestState[0] -or $hostState[1] -ne $guestState[1] -or
         $hostState[0] -eq $hostState[1]) {

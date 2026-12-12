@@ -197,7 +197,8 @@ void MessageFields(IO& io, Data& data) {
         FieldsInOrder(io, data.requestId, success);
         EnumField(io, data.code, core::StepCode::InternalError);
         io.Field(data.stateVersion);
-        io.Require(success == (data.code == core::StepCode::Ok));
+        io.Require(success == (data.code == core::StepCode::Ok) &&
+                   (data.requestId != kHostUpdateId || success));
         if (!io.Ok() || !success) {
             return;
         }

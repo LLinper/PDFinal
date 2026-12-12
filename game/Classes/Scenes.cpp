@@ -112,7 +112,7 @@ Scene* CreatePage(Page page, Mode mode) {
         return BuildPage("牌组冒险", {{"单机冒险", Page::CharacterSelect, Mode::Solo},
                          {"局域网", Page::Lobby, Mode::Lan}, quit}, quit);
     case Page::Lobby:
-        return BuildPage("联机大厅", {{"选角预览", Page::CharacterSelect, mode}, home}, home);
+        return CreateLanLobby();
     case Page::CharacterSelect: {
         const Route back = mode == Mode::Solo ? home : Route{"返回大厅", Page::Lobby, mode};
         const Route onward = mode == Mode::Solo ? Route{"进入地图", Page::Map, mode}
@@ -136,8 +136,16 @@ Scene* CreatePage(Page page, Mode mode) {
 
 }  // namespace
 
-cocos2d::Scene* CreateMainMenu() {
-    return CreatePage(Page::MainMenu, Mode::Solo);
+cocos2d::Scene* CreateMainMenu(const char* notice) {
+    auto* scene = CreatePage(Page::MainMenu, Mode::Solo);
+    if (scene && notice) {
+        auto* message = Label::createWithTTF(notice, kFont, 20);
+        if (message) {
+            message->setPosition(Vec2(480, 77));
+            scene->addChild(message);
+        }
+    }
+    return scene;
 }
 
 void VerifySceneRoutes(void* target, bool& completed) {
@@ -154,10 +162,7 @@ void VerifySceneRoutes(void* target, bool& completed) {
         {"战斗", Key::KEY_ENTER},
         {"结算", Key::KEY_ENTER},
         {"牌组冒险", Key::KEY_F, true},
-        {"联机大厅", Key::KEY_ENTER},
-        {"选择角色", Key::KEY_ENTER},
-        {"战斗", Key::KEY_ENTER},
-        {"结算", Key::KEY_G},
+        {"联机大厅", Key::KEY_G},
         {"牌组冒险", Key::KEY_ESCAPE},
     };
     auto* director = Director::getInstance();

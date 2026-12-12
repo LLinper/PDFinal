@@ -306,7 +306,16 @@ LanError StartHost(LanPeer& peer, const core::World& world) {
         return LanError::BadSnapshot;
     }
     const auto accepted = peer.Accept(LanClock::now() + kHandshakeTimeout);
-    const auto error = accepted == LanError::None ? HostHandshake(peer, world.Save()) : accepted;
+    const auto error = accepted == LanError::None ? StartConnectedHost(peer, world) : accepted;
+    if (error != LanError::None) {
+        peer.Close();
+    }
+    return error;
+}
+
+LanError StartConnectedHost(LanPeer& peer, const core::World& world) {
+    const auto error = world.IsValid() && world.State().playerCount == 2
+        ? HostHandshake(peer, world.Save()) : LanError::BadSnapshot;
     if (error != LanError::None) {
         peer.Close();
     }
@@ -351,15 +360,24 @@ std::optional<Response> HostRequests::Handle(core::World& world, const Request& 
     }
     auto command = request.command;
     command.actor = guestActor_;
+    lastResponse_ = Step(world, request.requestId, command);
+    return lastResponse_;
+}
+
+Response HostRequests::HandleLocal(core::World& world, core::Command command) {
+    command.actor = 0;
+    return Step(world, kHostUpdateId, command);
+}
+
+Response HostRequests::Step(core::World& world, std::uint32_t requestId, const core::Command& command) {
     auto result = world.Step(command);
-    Response response{request.requestId, result.code, stateVersion_, std::nullopt};
+    Response response{requestId, result.code, stateVersion_, std::nullopt};
     if (result.code == core::StepCode::Ok) {
         response.stateVersion = ++stateVersion_;
         response.update = BattleUpdate{
             world.Save(), std::vector<core::Event>(result.events, result.events + result.eventCount)};
     }
-    lastResponse_ = std::move(response);
-    return lastResponse_;
+    return response;
 }
 
 GuestRequests::GuestRequests(core::ActorId actor, std::uint32_t stateVersion)
@@ -376,7 +394,7 @@ std::optional<Request> GuestRequests::MakeRequest(const core::World& world, core
 }
 
 ResponseAction GuestRequests::Apply(core::World& world, const Response& response) {
-    if (response.requestId == 0 || response.requestId > lastRequestId_ ||
+    if (response.requestId > lastRequestId_ ||
         response.stateVersion < stateVersion_ || response.code == core::StepCode::StaleRequest ||
         (response.code == core::StepCode::Ok && response.stateVersion == stateVersion_)) {
         return ResponseAction::Ignored;

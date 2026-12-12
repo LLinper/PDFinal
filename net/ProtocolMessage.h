@@ -41,6 +41,9 @@ struct BattleUpdate {
     std::vector<core::Event> events;
 };
 
+// Response only. Zero identifies a snapshot pushed after a host-local command.
+inline constexpr std::uint32_t kHostUpdateId = 0;
+
 struct Response {
     static constexpr MessageType type = MessageType::Response;
     std::uint32_t requestId = 0;
