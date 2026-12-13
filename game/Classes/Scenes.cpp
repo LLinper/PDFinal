@@ -6,14 +6,16 @@
 
 #include <cocos2d.h>
 
+#include "DemoArt.h"
+
 namespace game {
 namespace {
 
 using namespace cocos2d;
 
 constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
-const Color3B kText(239, 242, 249);
-const Color3B kFocused(124, 223, 219);
+using art::kText;
+using art::kFocus;
 
 enum class Page { MainMenu, Lobby, CharacterSelect, Map, Battle, Result, Quit };
 enum class Mode { Solo, Lan };
@@ -35,7 +37,8 @@ void Navigate(const Route& route) {
     }
 }
 
-Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route back) {
+Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route back,
+                 const char* background, bool showCharacters = false) {
     auto* scene = Scene::create();
     scene->setName(title);
     auto* director = Director::getInstance();
@@ -47,10 +50,15 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
     if (!heading) {
         return nullptr;
     }
-    auto* background = LayerGradient::create(Color4B(22, 44, 57, 255), Color4B(12, 18, 29, 255));
-    background->setPosition(origin);
-    background->setContentSize(size);
-    scene->addChild(background);
+    art::Backdrop(*scene, background);
+    if (showCharacters) {
+        art::Place(*scene, art::kWarrior, center + Vec2(-242, -2), {163, 240});
+        art::Place(*scene, art::kMage, center + Vec2(242, -2), {163, 240});
+    }
+    const auto panelCenter = center + Vec2(0, 19);
+    art::Panel(*scene, panelCenter, {346, 314}, Color4B(116, 81, 44, 180));
+    art::Panel(*scene, panelCenter, {342, 310});
+    art::Panel(*scene, center + Vec2(0, 95), {66, 2}, Color4B(201, 162, 39, 255));
     heading->setTextColor(Color4B(kText));
     heading->setPosition(center + Vec2(0, 143));
     scene->addChild(heading);
@@ -70,7 +78,7 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
         items.push_back(item);
     }
     menu->alignItemsVerticallyWithPadding(18);
-    items.front()->setColor(kFocused);
+    items.front()->setColor(kFocus);
 
     auto* keyboard = EventListenerKeyboard::create();
     keyboard->onKeyPressed = [items, back, index = std::size_t{0}](EventKeyboard::KeyCode key,
@@ -85,7 +93,7 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
             items[index]->setColor(kText);
             const auto offset = previous ? items.size() - 1 : 1;
             index = (index + offset) % items.size();
-            items[index]->setColor(kFocused);
+            items[index]->setColor(kFocus);
             break;
         }
         case Key::KEY_ENTER:
@@ -110,24 +118,24 @@ Scene* CreatePage(Page page, Mode mode) {
     switch (page) {
     case Page::MainMenu:
         return BuildPage("牌组冒险", {{"单机冒险", Page::CharacterSelect, Mode::Solo},
-                         {"局域网", Page::Lobby, Mode::Lan}, quit}, quit);
+                         {"局域网", Page::Lobby, Mode::Lan}, quit}, quit, art::kMenu);
     case Page::Lobby:
         return CreateLanLobby();
     case Page::CharacterSelect: {
         const Route back = mode == Mode::Solo ? home : Route{"返回大厅", Page::Lobby, mode};
         const Route onward = mode == Mode::Solo ? Route{"进入地图", Page::Map, mode}
                                                 : Route{"进入战斗", Page::Battle, mode};
-        return BuildPage("选择角色", {onward, back}, back);
+        return BuildPage("选择角色", {onward, back}, back, art::kMenu, true);
     }
     case Page::Map:
-        return BuildPage("冒险地图", {{"进入战斗", Page::Battle, mode}, home}, home);
+        return BuildPage("冒险地图", {{"进入战斗", Page::Battle, mode}, home}, home, art::kMap);
     case Page::Battle: {
         const Route back = mode == Mode::Solo ? Route{"返回地图", Page::Map, mode}
                                               : Route{"返回大厅", Page::Lobby, mode};
-        return BuildPage("战斗", {{"查看结算", Page::Result, mode}, back}, back);
+        return BuildPage("战斗", {{"查看结算", Page::Result, mode}, back}, back, art::kArena);
     }
     case Page::Result:
-        return BuildPage("结算", {home}, home);
+        return BuildPage("结算", {home}, home, art::kResult);
     case Page::Quit:
         return nullptr;
     }
