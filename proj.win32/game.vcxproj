@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{A2C49FF4-6304-487D-B5B6-E8134614F058}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>game</RootNamespace>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v145</PlatformToolset>
+    <WindowsTargetPlatformVersion>10.0.26100.0</WindowsTargetPlatformVersion>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)' == 'Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <COCOS2DX_ROOT Condition="'$(COCOS2DX_ROOT)' == ''">$(ProjectDir)..\third_party\cocos2d-x-3.17.2</COCOS2DX_ROOT>
+    <CocosRoot>$(COCOS2DX_ROOT)\</CocosRoot>
+    <CocosBin>$(CocosRoot)build\$(Configuration).win32\</CocosBin>
+    <ResourceRoot>$(ProjectDir)..\game\Resources\</ResourceRoot>
+  </PropertyGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(CocosRoot)cocos\2d\cocos2d_headers.props"
+            Condition="Exists('$(CocosRoot)cocos\2d\cocos2d_headers.props')" />
+    <Import Project="PDFinal.props" />
+  </ImportGroup>
+  <PropertyGroup>
+    <LocalDebuggerWorkingDirectory>$(OutDir)</LocalDebuggerWorkingDirectory>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\net;$(CocosRoot)cocos\platform\win32;$(CocosRoot)external\chipmunk\include\chipmunk;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>WIN32;WIN32_LEAN_AND_MEAN;NOMINMAX;_WINDOWS;_USE_MATH_DEFINES;GL_GLEXT_PROTOTYPES;CC_ENABLE_CHIPMUNK_INTEGRATION=1;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(Configuration)' == 'Debug'">COCOS2D_DEBUG=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <AdditionalOptions>/external:anglebrackets %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalLibraryDirectories>$(CocosBin);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>libcocos2d.lib;Ws2_32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\game\Classes\AppDelegate.cpp" />
+    <ClCompile Include="..\game\Classes\MainWin32.cpp" />
+    <ClCompile Include="..\game\Classes\LanScenes.cpp" />
+    <ClCompile Include="..\game\Classes\Scenes.cpp" />
+    <ClInclude Include="..\game\Classes\AppDelegate.h" />
+    <ClInclude Include="..\game\Classes\Scenes.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="core.vcxproj">
+      <Project>{868663E1-60A1-4B5B-BE1D-765490A11720}</Project>
+    </ProjectReference>
+    <ProjectReference Include="net.vcxproj">
+      <Project>{8AB82739-FAFB-4191-8C56-D8B56D2422A6}</Project>
+    </ProjectReference>
+  </ItemGroup>
+  <Target Name="CheckCocos" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(CocosBin)libcocos2d.lib') Or !Exists('$(CocosBin)libcocos2d.dll')"
+           Text="Build Cocos2d-x 3.17.2 $(Configuration)|Win32 first and set COCOS2DX_ROOT. See third_party/README.md." />
+  </Target>
+  <Target Name="CopyGameRuntime" AfterTargets="Build">
+    <ItemGroup>
+      <GameResource Include="$(ResourceRoot)**\*" Exclude="$(ResourceRoot)**\.gitkeep" />
+      <CocosRuntime Include="$(CocosBin)*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(GameResource)"
+          DestinationFiles="@(GameResource->'$(OutDir)Resources\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(CocosRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

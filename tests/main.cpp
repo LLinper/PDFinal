@@ -1,5 +1,6 @@
 #include "TestRunner.h"
 
+#include <cstring>
 #include <iterator>
 
 void Test_Damage_Placeholder();
@@ -85,13 +86,22 @@ void Test_Protocol_Fragmentation();
 void Test_Protocol_Coalescing();
 void Test_Protocol_InvalidHeader();
 void Test_Protocol_PayloadLimit();
+void Test_Protocol_HandshakePayloads();
+void Test_Protocol_RequestPayload();
+void Test_Protocol_BattleStartPayload();
+void Test_Protocol_ResponsePayloads();
+void Test_Protocol_SessionRequests();
+int RunLanSmoke(int argc, char** argv);
 
 void Test_Content_Validate();
 void Test_Content_Count();
 void Test_Content_Pool();
 void Test_Content_Phase();
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1 && std::strncmp(argv[1], "--lan-", 6) == 0) {
+        return RunLanSmoke(argc, argv);
+    }
     const tests::TestCase cases[] = {
         {"damage", Test_Damage_Placeholder},
         {"deck", Test_Deck_Placeholder},
@@ -176,10 +186,26 @@ int main() {
         {"protocol.coalescing", Test_Protocol_Coalescing},
         {"protocol.invalid-header", Test_Protocol_InvalidHeader},
         {"protocol.payload-limit", Test_Protocol_PayloadLimit},
+        {"protocol.handshake-payloads", Test_Protocol_HandshakePayloads},
+        {"protocol.request-payload", Test_Protocol_RequestPayload},
+        {"protocol.battle-start-payload", Test_Protocol_BattleStartPayload},
+        {"protocol.response-payloads", Test_Protocol_ResponsePayloads},
+        {"protocol.session-requests", Test_Protocol_SessionRequests},
         {"content", Test_Content_Validate},
         {"content.count", Test_Content_Count},
         {"content.pool", Test_Content_Pool},
         {"content.phase", Test_Content_Phase},
     };
+    if (argc == 2 && std::strcmp(argv[1], "--protocol") == 0) {
+        auto first = std::begin(cases);
+        while (first != std::end(cases) && std::strncmp(first->name, "protocol.", 9) != 0) {
+            ++first;
+        }
+        auto last = first;
+        while (last != std::end(cases) && std::strncmp(last->name, "protocol.", 9) == 0) {
+            ++last;
+        }
+        return tests::RunTests(first, last);
+    }
     return tests::RunTests(std::begin(cases), std::end(cases));
 }
