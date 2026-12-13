@@ -7,6 +7,7 @@
 #include <cocos2d.h>
 
 #include "DemoArt.h"
+#include "BattleView.h"
 
 namespace game {
 namespace {
@@ -17,22 +18,20 @@ constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
 using art::kText;
 using art::kFocus;
 
-enum class Page { MainMenu, Lobby, CharacterSelect, Map, Battle, Result, Quit };
-enum class Mode { Solo, Lan };
+enum class Page { MainMenu, Lobby, CharacterSelect, Warrior, Mage, Quit };
 
 struct Route {
     const char* label;
     Page page;
-    Mode mode;
 };
 
-Scene* CreatePage(Page page, Mode mode);
+Scene* CreatePage(Page page);
 
 void Navigate(const Route& route) {
     auto* director = Director::getInstance();
     if (route.page == Page::Quit) {
         director->end();
-    } else if (auto* next = CreatePage(route.page, route.mode)) {
+    } else if (auto* next = CreatePage(route.page)) {
         director->replaceScene(next);
     }
 }
@@ -112,30 +111,21 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
     return scene;
 }
 
-Scene* CreatePage(Page page, Mode mode) {
-    const Route home{"返回主菜单", Page::MainMenu, mode};
-    const Route quit{"退出", Page::Quit, mode};
+Scene* CreatePage(Page page) {
+    const Route home{"返回主菜单", Page::MainMenu};
+    const Route quit{"退出", Page::Quit};
     switch (page) {
     case Page::MainMenu:
-        return BuildPage("牌组冒险", {{"单机冒险", Page::CharacterSelect, Mode::Solo},
-                         {"局域网", Page::Lobby, Mode::Lan}, quit}, quit, art::kMenu);
+        return BuildPage("牌组冒险", {{"单机练习", Page::CharacterSelect},
+                         {"局域网", Page::Lobby}, quit}, quit, art::kMenu);
     case Page::Lobby:
         return CreateLanLobby();
-    case Page::CharacterSelect: {
-        const Route back = mode == Mode::Solo ? home : Route{"返回大厅", Page::Lobby, mode};
-        const Route onward = mode == Mode::Solo ? Route{"进入地图", Page::Map, mode}
-                                                : Route{"进入战斗", Page::Battle, mode};
-        return BuildPage("选择角色", {onward, back}, back, art::kMenu, true);
-    }
-    case Page::Map:
-        return BuildPage("冒险地图", {{"进入战斗", Page::Battle, mode}, home}, home, art::kMap);
-    case Page::Battle: {
-        const Route back = mode == Mode::Solo ? Route{"返回地图", Page::Map, mode}
-                                              : Route{"返回大厅", Page::Lobby, mode};
-        return BuildPage("战斗", {{"查看结算", Page::Result, mode}, back}, back, art::kArena);
-    }
-    case Page::Result:
-        return BuildPage("结算", {home}, home, art::kResult);
+    case Page::CharacterSelect:
+        return BuildPage("选择角色", {{"战士出战", Page::Warrior},
+                         {"法师出战", Page::Mage}, home}, home, art::kMenu, true);
+    case Page::Warrior:
+    case Page::Mage:
+        return CreatePractice(page == Page::Warrior ? 0 : 1);
     case Page::Quit:
         return nullptr;
     }
@@ -145,7 +135,7 @@ Scene* CreatePage(Page page, Mode mode) {
 }  // namespace
 
 cocos2d::Scene* CreateMainMenu(const char* notice) {
-    auto* scene = CreatePage(Page::MainMenu, Mode::Solo);
+    auto* scene = CreatePage(Page::MainMenu);
     if (scene && notice) {
         auto* message = Label::createWithTTF(notice, kFont, 20);
         if (message) {
@@ -166,9 +156,10 @@ void VerifySceneRoutes(void* target, bool& completed) {
     static constexpr Visit visits[] = {
         {"牌组冒险", Key::KEY_ENTER},
         {"选择角色", Key::KEY_F},
-        {"冒险地图", Key::KEY_ENTER},
-        {"战斗", Key::KEY_ENTER},
-        {"结算", Key::KEY_ENTER},
+        {"战斗", Key::KEY_ESCAPE},
+        {"牌组冒险", Key::KEY_ENTER},
+        {"选择角色", Key::KEY_ENTER, true},
+        {"战斗", Key::KEY_ESCAPE},
         {"牌组冒险", Key::KEY_F, true},
         {"联机大厅", Key::KEY_G},
         {"牌组冒险", Key::KEY_ESCAPE},

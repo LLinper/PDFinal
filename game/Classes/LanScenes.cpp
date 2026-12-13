@@ -1,11 +1,9 @@
 #include "Scenes.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <charconv>
 #include <chrono>
-#include <deque>
 #include <future>
 #include <string>
 #include <thread>
@@ -15,7 +13,7 @@
 #include <ui/UIEditBox/UIEditBox.h>
 #include <ui/UIScale9Sprite.h>
 
-#include "BattleSession.h"
+#include "BattleView.h"
 #include "DemoArt.h"
 
 namespace game {
@@ -26,7 +24,6 @@ using namespace std::chrono_literals;
 using Key = EventKeyboard::KeyCode;
 constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
 using art::kText;
-using art::kFocus;
 
 Label* Text(Node& parent, const std::string& value, float size, Vec2 position) {
     auto* label = Label::createWithTTF(value, kFont, size);
@@ -67,22 +64,6 @@ void OpenMenu() {
     Director::getInstance()->replaceScene(CreateMainMenu());
 }
 
-void ShowEnd(const char* title, const char* message) {
-    auto* scene = Scene::create();
-    Background(*scene, title, art::kResult);
-    art::Panel(*scene, {480, 302}, {360, 250});
-    Text(*scene, title, 44, {480, 383});
-    Text(*scene, message, 22, {480, 302});
-    Action(*Actions(*scene), "返回主菜单", {480, 213}, [](Ref*) { OpenMenu(); });
-    Keyboard(*scene, [](Key key) {
-        if (key == Key::KEY_ESCAPE || key == Key::KEY_G || key == Key::KEY_ENTER ||
-            key == Key::KEY_F) {
-            OpenMenu();
-        }
-    });
-    Director::getInstance()->replaceScene(scene);
-}
-
 core::BattleConfig MakeBattle() {
     core::BattleConfig config;
     config.playerCount = 2;
@@ -101,6 +82,8 @@ core::BattleConfig MakeBattle() {
     return config;
 }
 
+}  // namespace
+
 const char* LanErrorText(net::LanError error) {
     switch (error) {
     case net::LanError::VersionMismatch: return "协议版本不同，请使用同一个包";
@@ -112,322 +95,7 @@ const char* LanErrorText(net::LanError error) {
     }
 }
 
-std::string EventText(const core::Event& event) {
-    const auto amount = std::to_string(event.amount);
-    switch (event.type) {
-    case core::EventType::Damage:
-        return "伤害 " + amount + "    破盾 " + std::to_string(event.shieldAbsorbed) +
-               "    掉血 " + std::to_string(event.hpLost);
-    case core::EventType::Heal: return "回复 " + amount + " 点生命";
-    case core::EventType::StatusApplied: return "状态变化 " + amount;
-    case core::EventType::ShieldChanged: return "护盾变化 " + amount;
-    case core::EventType::ShieldCleared: return "护盾清空";
-    case core::EventType::CardMoved: return event.movedToDiscard ? "弃牌" : "抽牌";
-    case core::EventType::EnergyChanged: return "能量变化 " + amount;
-    case core::EventType::IntentChanged: return "敌人意图已更新";
-    case core::EventType::PhaseChanged: return "回合阶段推进";
-    case core::EventType::ActorDowned: return "角色倒下";
-    }
-    return {};
-}
-
-const char* CardIllustration(core::CardId id) {
-    switch (id) {
-    case 0:
-    case 26: return "art/CA-01.png";
-    case 1: return "art/CA-02.png";
-    case 8: return "art/CA-09.png";
-    default: return nullptr;
-    }
-}
-
-MenuItemSprite* CardAction(Menu& menu, const core::CardDef& card, float width, Vec2 position,
-                           const ccMenuCallback& callback) {
-    const float height = width * 1.4f;
-    auto* artboard = Node::create();
-    artboard->setContentSize({width, height});
-    artboard->setCascadeColorEnabled(true);
-    const auto* frame = art::Place(*artboard, art::kCardFrame, {width / 2, height / 2}, {width, height});
-    if (!frame) {
-        art::Panel(*artboard, {width / 2, height / 2}, {width, height});
-    }
-
-    const Vec2 illustrationCenter(width * 0.5f, height * 0.585f);
-    const Size illustrationSize(width * 0.82f, height * 0.43f);
-    art::Panel(*artboard, illustrationCenter, illustrationSize, Color4B(52, 36, 27, 255));
-    if (const auto* illustration = CardIllustration(card.id)) {
-        art::Place(*artboard, illustration, illustrationCenter, illustrationSize);
-    }
-    const auto ink = frame ? Color4B(31, 22, 17, 255) : Color4B(kText);
-    Text(*artboard, std::to_string(card.cost), width * 0.114f, {width * 0.101f, height * 0.917f})
-        ->setTextColor(ink);
-    Text(*artboard, card.name, width * 0.145f, {width * 0.563f, height * 0.917f})
-        ->setTextColor(ink);
-    Text(*artboard, core::IsAttackCard(card) ? "攻击" : "技能",
-         width * 0.13f, {width * 0.5f, height * 0.17f});
-    auto* item = MenuItemSprite::create(artboard, nullptr, callback);
-    item->setCascadeColorEnabled(true);
-    item->setPosition(position);
-    menu.addChild(item);
-    return item;
-}
-
-std::string Vitals(const core::ActorState& actor) {
-    return std::to_string(actor.hp) + "/" + std::to_string(actor.maxHp) +
-           "  盾 " + std::to_string(actor.shield);
-}
-
-class LanBattleScene final : public Scene {
-public:
-    explicit LanBattleScene(std::unique_ptr<net::BattleSession> session)
-        : session_(std::move(session)) {}
-
-    bool init() override {
-        if (!Scene::init()) {
-            return false;
-        }
-        Background(*this, "战斗", art::kArena);
-        const auto& state = session_->World().State();
-        for (std::size_t i = 0; i < allies_.size(); ++i) {
-            const auto& ally = state.actors[i];
-            const float x = 211.0f + 252.0f * static_cast<float>(i);
-            if (ally.characterId < 2) {
-                portraits_[i] = art::Place(*this, ally.characterId == 0 ? art::kWarrior : art::kMage,
-                                           {x, 417}, {150, 193});
-            }
-            art::Panel(*this, {x, 307}, {196, 59});
-            allies_[i] = Text(*this, "", 18, {x, 321});
-            allyStats_[i] = Text(*this, "", 16, {x, 294});
-        }
-        if (state.actors[core::kEnemyActorBase].enemyId == 0) {
-            portraits_[2] = art::Place(*this, art::kEnemy, {739, 422}, {160, 186});
-        }
-        art::Panel(*this, {739, 307}, {228, 59});
-        enemy_ = Text(*this, "", 18, {739, 321});
-        intent_ = Text(*this, "", 16, {739, 294});
-        art::Panel(*this, {480, 560}, {334, 43});
-        header_ = Text(*this, "", 24, {480, 560});
-        art::Panel(*this, {480, 244}, {520, 32});
-        event_ = Text(*this, "", 17, {480, 245});
-        menu_ = Actions(*this);
-        Keyboard(*this, [this](Key key) { HandleKey(key); });
-        schedule([this](float dt) { Tick(dt); }, 0.05f, "battle");
-        Render();
-        return true;
-    }
-
-private:
-    void Consume(net::BattleTick tick) {
-        if (tick.error != net::LanError::None) {
-            closing_ = true;
-            Director::getInstance()->replaceScene(CreateMainMenu(LanErrorText(tick.error)));
-            return;
-        }
-        if (tick.appliedEvents) {
-            events_.insert(events_.end(), tick.appliedEvents->begin(), tick.appliedEvents->end());
-            activeCard_.reset();
-            refresh_ = true;
-        } else if (tick.code) {
-            event_->setString(*tick.code == core::StepCode::StaleRequest
-                ? "回合已更新，请重新选择" : "该操作未能执行");
-            refresh_ = true;
-        }
-    }
-
-    void Tick(float dt) {
-        if (closing_) {
-            return;
-        }
-        const auto now = net::LanClock::now();
-        if (session_->World().State().outcome == core::Outcome::Ongoing) {
-            Consume(session_->Poll(now + 1ms));
-            if (closing_) {
-                return;
-            }
-        }
-        eventTime_ -= dt;
-        if (eventTime_ <= 0 && !events_.empty()) {
-            event_->setString(EventText(events_.front()));
-            event_->stopAllActions();
-            event_->setOpacity(150);
-            event_->runAction(FadeTo::create(0.1f, 255));
-            events_.pop_front();
-            eventTime_ = 0.12f;
-            refresh_ = true;
-        }
-        if (eventTime_ <= 0 && events_.empty()) {
-            const auto outcome = session_->World().State().outcome;
-            if (outcome != core::Outcome::Ongoing) {
-                closing_ = true;
-                ShowEnd("联机结算", outcome == core::Outcome::Victory ? "胜利" : "失败");
-                return;
-            }
-            if (playingEvents_) {
-                refresh_ = true;
-            }
-        }
-        if (refresh_) {
-            Render();
-        }
-    }
-
-    void Render() {
-        refresh_ = false;
-        const auto& state = session_->World().State();
-        const auto actor = session_->LocalActor();
-        const auto& player = state.actors[actor];
-        playingEvents_ = eventTime_ > 0 || !events_.empty();
-        header_->setString("第 " + std::to_string(state.round) + " 回合    你是" +
-                           core::kCharacters[player.characterId].name);
-        for (core::ActorId i = 0; i < state.playerCount; ++i) {
-            const auto& ally = state.actors[i];
-            allies_[i]->setString(std::string(i == actor ? "你 · " : "队友 · ") +
-                                 core::kCharacters[ally.characterId].name);
-            allyStats_[i]->setString(Vitals(ally) + "  能量 " + std::to_string(ally.energy));
-            if (portraits_[i]) {
-                portraits_[i]->setOpacity(ally.hp > 0 ? 255 : 88);
-            }
-        }
-        const auto& enemy = state.actors[core::kEnemyActorBase];
-        enemy_->setString(std::string(core::kEnemies[enemy.enemyId].name) + " · " + Vitals(enemy));
-        intent_->setString(std::string("意图 · ") + core::kIntents[enemy.intent].name);
-        if (portraits_[2]) {
-            portraits_[2]->setOpacity(enemy.hp > 0 ? 255 : 88);
-        }
-
-        menu_->removeAllChildren();
-        buttons_.clear();
-        if (!playingEvents_ && !session_->Pending() && !player.hasEndedTurn && player.hp > 0) {
-            if (activeCard_) {
-                DrawTargets(state);
-            } else {
-                DrawHand(player);
-            }
-        } else if (!playingEvents_ && (player.hasEndedTurn || session_->Pending())) {
-            event_->setString(session_->Pending() ? "等待主机确认" : "等待队友行动");
-        }
-        Add("退出联机", {825, 33}, [this](Ref*) { Leave(); });
-        index_ = std::min(index_, buttons_.size() - 1);
-        buttons_[index_]->setColor(kFocus);
-    }
-
-    void DrawHand(const core::ActorState& player) {
-        const float width = player.handCount > 8 ? 82.0f : 104.0f;
-        const float stride = width + 10.0f;
-        const float left = 480.0f - 0.5f * stride * (static_cast<float>(player.handCount) - 1.0f);
-        for (std::uint8_t i = 0; i < player.handCount; ++i) {
-            const auto& card = core::kCards[player.hand[i]];
-            const Vec2 position(left + stride * i, 137);
-            buttons_.push_back(CardAction(*menu_, card, width, position,
-                                          [this, i](Ref*) { ChooseCard(i); }));
-        }
-        Add("结束回合", {480, 33}, [this](Ref*) { Submit({core::Verb::EndTurn}); });
-    }
-
-    void ChooseCard(std::uint8_t index) {
-        if (refresh_ || closing_) {
-            return;
-        }
-        const auto& player = session_->World().State().actors[session_->LocalActor()];
-        const auto& card = core::kCards[player.hand[index]];
-        targetKind_ = core::TargetKind::Self;
-        for (std::uint8_t i = 0; i < card.effectCount; ++i) {
-            const auto target = card.effects[i].target;
-            if (target == core::TargetKind::SingleAlly || target == core::TargetKind::SingleEnemy) {
-                targetKind_ = target;
-                activeCard_ = index;
-                index_ = 0;
-                refresh_ = true;
-                return;
-            }
-        }
-        Submit({core::Verb::PlayCard, core::kNoActor, index, core::kNoActor});
-    }
-
-    void DrawTargets(const core::BattleState& state) {
-        event_->setString("选择目标");
-        const bool allies = targetKind_ == core::TargetKind::SingleAlly;
-        const auto count = allies ? state.playerCount : state.enemyCount;
-        const auto base = allies ? core::kPlayerActorBase : core::kEnemyActorBase;
-        for (core::ActorId i = 0; i < count; ++i) {
-            const auto target = static_cast<core::ActorId>(base + i);
-            const auto& to = state.actors[target];
-            if (to.hp > 0) {
-                const char* name = allies ? core::kCharacters[to.characterId].name
-                                          : core::kEnemies[to.enemyId].name;
-                Add(name, {410.0f + 155.0f * i, 151}, [this, target](Ref*) {
-                    if (activeCard_) {
-                        Submit({core::Verb::PlayCard, core::kNoActor, *activeCard_, target});
-                    }
-                });
-            }
-        }
-        Add("取消选牌", {480, 81}, [this](Ref*) { ClearCard(); });
-    }
-
-    void Add(const std::string& label, Vec2 position, const ccMenuCallback& callback) {
-        auto* action = Action(*menu_, label, position, callback);
-        action->setColor(kText);
-        buttons_.push_back(action);
-    }
-
-    void Submit(core::Command command) {
-        if (refresh_ || closing_) {
-            return;
-        }
-        activeCard_.reset();
-        index_ = 0;
-        Consume(session_->Submit(command));
-        refresh_ = true;
-    }
-
-    void ClearCard() {
-        activeCard_.reset();
-        event_->setString("");
-        index_ = 0;
-        refresh_ = true;
-    }
-
-    void Leave() {
-        closing_ = true;
-        OpenMenu();
-    }
-
-    void HandleKey(Key key) {
-        if (refresh_ || closing_) {
-            return;
-        }
-        if (key == Key::KEY_G || key == Key::KEY_ESCAPE) {
-            activeCard_ ? ClearCard() : Leave();
-        } else if (key == Key::KEY_ENTER || key == Key::KEY_F) {
-            buttons_[index_]->activate();
-        } else if (key == Key::KEY_W || key == Key::KEY_A || key == Key::KEY_S || key == Key::KEY_D) {
-            const bool previous = key == Key::KEY_W || key == Key::KEY_A;
-            buttons_[index_]->setColor(kText);
-            index_ = (index_ + (previous ? buttons_.size() - 1 : 1)) % buttons_.size();
-            buttons_[index_]->setColor(kFocus);
-        }
-    }
-
-    std::unique_ptr<net::BattleSession> session_;
-    Label* header_ = nullptr;
-    std::array<Label*, 2> allies_{};
-    std::array<Label*, 2> allyStats_{};
-    std::array<Sprite*, 3> portraits_{};
-    Label* enemy_ = nullptr;
-    Label* intent_ = nullptr;
-    Label* event_ = nullptr;
-    Menu* menu_ = nullptr;
-    std::vector<MenuItem*> buttons_;
-    std::optional<std::uint8_t> activeCard_;
-    core::TargetKind targetKind_ = core::TargetKind::Self;
-    std::deque<core::Event> events_;
-    std::size_t index_ = 0;
-    float eventTime_ = 0;
-    bool playingEvents_ = false;
-    bool refresh_ = false;
-    bool closing_ = false;
-};
+namespace {
 
 struct LobbyResult {
     std::unique_ptr<net::BattleSession> session;
@@ -534,13 +202,11 @@ private:
             status_->setString(LanErrorText(result.error));
             return;
         }
-        auto* battle = new LanBattleScene(std::move(result.session));
-        if (!battle->init()) {
-            delete battle;
+        auto* battle = CreateBattleView(std::move(result.session));
+        if (!battle) {
             status_->setString("无法打开战斗场景");
             return;
         }
-        battle->autorelease();
         Director::getInstance()->replaceScene(battle);
     }
 
