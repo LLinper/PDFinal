@@ -19,7 +19,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR args, int) {
     if (error) {
         return 1;
     }
-    AppDelegate app(std::wstring_view(args) == L"--scene-smoke");
+    std::wstring_view options(args);
+    constexpr auto whitespace = L" \t\r\n\v\f";
+    const auto first = options.find_first_not_of(whitespace);
+    if (first == std::wstring_view::npos) {
+        options = {};
+    } else {
+        options = options.substr(first, options.find_last_not_of(whitespace) - first + 1);
+    }
+    constexpr std::wstring_view smoke = L"--scene-smoke";
+    if (options.find(smoke) != std::wstring_view::npos && options != smoke) {
+        return 2;  // A malformed test invocation must not open an interactive window.
+    }
+    AppDelegate app(options == smoke);
     const int result = app.run();
     return result == 0 && !app.Completed() ? 2 : result;
 }

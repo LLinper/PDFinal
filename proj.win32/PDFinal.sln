@@ -29,6 +29,8 @@ Global
 		{6340C432-EC38-482D-9DB3-14C7A57DE306}.Release|Win32.ActiveCfg = Release|Win32
 		{6340C432-EC38-482D-9DB3-14C7A57DE306}.Release|Win32.Build.0 = Release|Win32
 		{A2C49FF4-6304-487D-B5B6-E8134614F058}.Debug|Win32.ActiveCfg = Debug|Win32
+		{A2C49FF4-6304-487D-B5B6-E8134614F058}.Debug|Win32.Build.0 = Debug|Win32
 		{A2C49FF4-6304-487D-B5B6-E8134614F058}.Release|Win32.ActiveCfg = Release|Win32
+		{A2C49FF4-6304-487D-B5B6-E8134614F058}.Release|Win32.Build.0 = Release|Win32
 	EndGlobalSection
 EndGlobal
