@@ -16,7 +16,7 @@ core/
 └─ src/            实现（外部不可见）
 ```
 
-公共头文件和 `src/` 的骨架已就绪。`World` / `Adventure` 已有可链接的空实现，五个内部模块入口在 `src/BattleModules.h`。下面按依赖顺序列出剩余工作。
+`World` 负责单场战斗，`Adventure` 负责单机章节的地图推进、奖励选择、跨战斗继承和冒险快照。五个战斗内部模块的入口见 `src/BattleModules.h`。
 
 ## 只做三件事
 
@@ -74,7 +74,7 @@ core/
 - [x] `DeckOps`：抽牌、弃牌、洗回、手牌上限（组员实现，12-12；`Draw` 从堆尾取，空堆时把弃牌堆洗回）
 - [x] `DamageResolver`：伤害八步（含护盾吸收、吸血、上限截断）；「回合结束」遗物直伤**不进**八步，走 `DealRawDamage`
 - [x] `Rng::Next / Range`：xorshift32 + 拒绝采样（`DeckOps.cpp`）；随机用点按 `docs/01` §9 接上（洗牌 / 抽牌 / 敌人选目标）
-- [ ] `Adventure`（地图、继承、三选一）
+- [x] `Adventure`：固定地图、跨战斗继承、战后选牌、宝箱选遗物、章节胜负与快照恢复
 
 ## 自检
 
