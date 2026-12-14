@@ -1,10 +1,102 @@
 #include "ChapterFlow.h"
 
-namespace game {
+#include <memory>
+#include <utility>
 
-// TODO(C3)：Adventure 生命周期、MakeBattleConfig / ApplyBattleResult / ChooseReward 的调度。
-cocos2d::Scene* CreateChapter(std::uint8_t, std::uint32_t) {
-    return nullptr;
+#include <cocos2d.h>
+
+#include "BattleView.h"
+#include "MapScene.h"
+#include "ResultScene.h"
+#include "RewardPopup.h"
+#include "Scenes.h"
+#include "core/Core.h"
+
+namespace game {
+namespace {
+
+using cocos2d::Director;
+using cocos2d::Scene;
+
+void Show(Scene* scene) {
+    Director::getInstance()->replaceScene(scene);
+}
+
+class Chapter final : public std::enable_shared_from_this<Chapter> {
+public:
+    Chapter(std::uint8_t characterId, std::uint32_t seed)
+        : adventure_(core::Adventure::Create(characterId, seed)), characterId_(characterId), seed_(seed) {}
+
+    Scene* Start() {
+        return adventure_.IsValid() ? Map() : CreateMainMenu("无法创建冒险");
+    }
+
+private:
+    Scene* Map() {
+        const auto self = shared_from_this();
+        const auto& state = adventure_.State();
+        auto* scene = CreateMapScene(state, state.currentNode,
+            [self](std::uint8_t index) { self->Enter(index); },
+            [] { Show(CreateMainMenu()); });
+        if (!scene) return CreateMainMenu("地图界面暂不可用");
+        if (state.reward.pending) {
+            auto* popup = CreateRewardPopup(state.reward, [self](std::uint8_t index) {
+                if (self->adventure_.ChooseReward(index).code != core::RunCode::Ok) {
+                    Show(CreateMainMenu("领取奖励失败"));
+                    return;
+                }
+                Show(self->Map());
+            });
+            if (!popup) return CreateMainMenu("无法显示奖励");
+            scene->addChild(popup, 100);
+        }
+        return scene;
+    }
+
+    void Enter(std::uint8_t index) {
+        if (adventure_.EnterNode(index).code != core::RunCode::Ok) return;
+        if (adventure_.State().reward.pending || adventure_.State().nodes[index].cleared) {
+            Show(Map());
+            return;
+        }
+        auto world = core::World::Create(adventure_.MakeBattleConfig(), adventure_.State().rngState);
+        if (!world.IsValid()) {
+            Show(CreateMainMenu("无法创建章节战斗"));
+            return;
+        }
+        const auto self = shared_from_this();
+        auto* battle = CreateChapterBattle(std::move(world),
+            [self](const core::BattleState& final) { self->CompleteBattle(final); },
+            [] { Show(CreateMainMenu()); });
+        Show(battle ? battle : CreateMainMenu("无法打开战斗场景"));
+    }
+
+    void CompleteBattle(const core::BattleState& final) {
+        if (adventure_.ApplyBattleResult(final).code != core::RunCode::Ok) {
+            Show(CreateMainMenu("无法回写战斗结果"));
+            return;
+        }
+        const auto& state = adventure_.State();
+        if (state.outcome == core::RunOutcome::Ongoing) {
+            Show(Map());
+            return;
+        }
+        const auto self = shared_from_this();
+        auto* result = CreateResultScene(state,
+            [self] { Show(CreateChapter(self->characterId_, self->seed_)); },
+            [] { Show(CreateMainMenu()); });
+        Show(result ? result : CreateMainMenu("结算界面暂不可用"));
+    }
+
+    core::Adventure adventure_;
+    const std::uint8_t characterId_;
+    const std::uint32_t seed_;
+};
+
+}  // namespace
+
+cocos2d::Scene* CreateChapter(std::uint8_t characterId, std::uint32_t seed) {
+    return std::make_shared<Chapter>(characterId, seed)->Start();
 }
 
 }  // namespace game

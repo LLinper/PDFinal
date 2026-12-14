@@ -1,11 +1,190 @@
 #include "RewardPopup.h"
 
-namespace game {
+#include <array>
+#include <string>
+#include <utility>
 
-// TODO(C0)：按 RewardKind 画三张牌或三件遗物。返回 nullptr 表示还没实现。
-cocos2d::Node* CreateRewardPopup(const core::RewardChoice&,
-                                 const std::function<void(std::uint8_t)>&) {
-    return nullptr;
+#include <cocos2d.h>
+
+#include "core/Core.h"
+
+namespace game {
+namespace {
+using namespace cocos2d;
+using Key = EventKeyboard::KeyCode;
+constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+
+std::string EffectText(const core::EffectDef& effect) {
+    const auto magnitude = effect.pct ? std::to_string(effect.pct) + "% 攻击力"
+                                      : std::to_string(effect.amount);
+    switch (effect.verb) {
+    case core::EffectVerb::Damage: return "伤害 " + magnitude;
+    case core::EffectVerb::Shield: return "护盾 " + magnitude;
+    case core::EffectVerb::Heal: return "治疗 " + magnitude;
+    case core::EffectVerb::Draw: return "抽牌 " + magnitude;
+    case core::EffectVerb::Energy: return "能量 " + magnitude;
+    case core::EffectVerb::Poison: return "中毒 " + magnitude;
+    case core::EffectVerb::Vulnerable: return "脆弱 " + magnitude;
+    case core::EffectVerb::Regen: return "再生 " + magnitude;
+    case core::EffectVerb::DamageBonus: return "伤害 +" + magnitude;
+    }
+    return {};
 }
 
+const char* TimingText(core::RelicTiming timing) {
+    switch (timing) {
+    case core::RelicTiming::BattleStart: return "战斗开始";
+    case core::RelicTiming::CardPlayed: return "打出攻击牌时";
+    case core::RelicTiming::TurnEnd: return "自身回合结束";
+    case core::RelicTiming::Passive: return "持续生效";
+    }
+    return "";
+}
+
+Label* Text(Node& parent, const std::string& text, float size, Vec2 at) {
+    auto* label = Label::createWithTTF(text, kFont, size);
+    label->setPosition(at);
+    parent.addChild(label);
+    return label;
+}
+
+class RewardPopup final : public Node {
+public:
+    explicit RewardPopup(std::function<void(std::uint8_t)> onPick)
+        : onPick_(std::move(onPick)) {}
+
+    bool Init(const core::RewardChoice& reward) {
+        if (!Node::init()) return false;
+        setName("章节奖励");
+        count_ = reward.count;
+        const auto size = Director::getInstance()->getVisibleSize();
+        const auto origin = Director::getInstance()->getVisibleOrigin();
+        const auto center = origin + Vec2{size.width / 2, size.height / 2};
+        auto* shade = LayerColor::create({5, 8, 16, 225}, size.width, size.height);
+        shade->setPosition(origin);
+        addChild(shade);
+        Text(*this, reward.kind == core::RewardKind::Card ? "战斗奖励 · 选一张牌"
+                                                        : "宝箱 · 选一件遗物", 28, center + Vec2{0, 180});
+        Text(*this, "点击确认    /    A、D 移动    /    Enter 确认", 17, center + Vec2{0, -166});
+        for (std::uint8_t i = 0; i < count_; ++i) {
+            const float x = center.x + (i - (count_ - 1) / 2.0f) * 220;
+            bounds_[i] = {x - 102, center.y - 103, 204, 238};
+            cards_[i] = LayerColor::create({39, 48, 62, 255}, 204, 238);
+            cards_[i]->setPosition(bounds_[i].origin);
+            addChild(cards_[i]);
+            if (reward.kind == core::RewardKind::Card) {
+                const auto& card = core::kCards[reward.cards[i]];
+                Text(*this, card.name, 25, {x, center.y + 95});
+                Text(*this, std::to_string(card.cost) + " 能量", 18, {x, center.y + 53});
+                for (std::uint8_t j = 0; j < card.effectCount; ++j) {
+                    Text(*this, EffectText(card.effects[j]), 16, {x, center.y + 18 - j * 26.0f});
+                }
+                if (card.lifestealPct > 0) {
+                    Text(*this, "吸血 " + std::to_string(card.lifestealPct) + "%", 16,
+                         {x, center.y - 73});
+                }
+            } else {
+                const auto& relic = core::kRelics[reward.relics[i]];
+                Text(*this, relic.name, 25, {x, center.y + 95});
+                Text(*this, TimingText(relic.timing), 18, {x, center.y + 53});
+                Text(*this, EffectText(relic.effect), 16, {x, center.y + 6});
+            }
+        }
+        Focus(0);
+        return true;
+    }
+
+    void onEnter() override {
+        Node::onEnter();
+        auto* keys = EventListenerKeyboard::create();
+        keys->onKeyPressed = [this](Key key, Event* event) {
+            event->stopPropagation();
+            switch (key) {
+            case Key::KEY_A: case Key::KEY_W: case Key::KEY_LEFT_ARROW:
+                Focus((index_ + count_ - 1) % count_);
+                break;
+            case Key::KEY_D: case Key::KEY_S: case Key::KEY_RIGHT_ARROW:
+                Focus((index_ + 1) % count_);
+                break;
+            case Key::KEY_ENTER: case Key::KEY_F:
+                Pick(index_);
+                break;
+            default: break;
+            }
+        };
+        auto* touch = EventListenerTouchOneByOne::create();
+        touch->setSwallowTouches(true);
+        touch->onTouchBegan = [this](Touch* touchPoint, Event*) {
+            pressed_ = Hit(convertToNodeSpace(touchPoint->getLocation()));
+            if (pressed_ >= 0) Focus(pressed_);
+            return true;
+        };
+        touch->onTouchEnded = [this](Touch* touchPoint, Event*) {
+            const auto at = Hit(convertToNodeSpace(touchPoint->getLocation()));
+            if (at >= 0 && at == pressed_) Pick(at);
+        };
+        auto* mouse = EventListenerMouse::create();
+        mouse->onMouseDown = [](EventMouse* event) { event->stopPropagation(); };
+        mouse->onMouseUp = [](EventMouse* event) { event->stopPropagation(); };
+        mouse->onMouseMove = [this](EventMouse* event) {
+            event->stopPropagation();
+            const auto at = Hit(convertToNodeSpace({event->getCursorX(), event->getCursorY()}));
+            if (at >= 0) Focus(at);
+        };
+        listeners_ = {keys, touch, mouse};
+        for (auto* listener : listeners_) getEventDispatcher()->addEventListenerWithFixedPriority(listener, -1);
+    }
+
+    void onExit() override {
+        for (auto* listener : listeners_) getEventDispatcher()->removeEventListener(listener);
+        Node::onExit();
+    }
+
+private:
+    int Hit(Vec2 point) const {
+        for (int i = 0; i < count_; ++i) if (bounds_[i].containsPoint(point)) return i;
+        return -1;
+    }
+
+    void Focus(int index) {
+        cards_[index_]->setColor({39, 48, 62});
+        index_ = index;
+        cards_[index_]->setColor({99, 81, 57});
+    }
+
+    void Pick(int index) {
+        if (picked_) return;
+        picked_ = true;
+        onPick_(static_cast<std::uint8_t>(index));
+    }
+
+    std::function<void(std::uint8_t)> onPick_;
+    std::array<LayerColor*, core::kMaxRewardChoices> cards_{};
+    std::array<Rect, core::kMaxRewardChoices> bounds_{};
+    std::array<EventListener*, 3> listeners_{};
+    int count_ = 0;
+    int index_ = 0;
+    int pressed_ = -1;
+    bool picked_ = false;
+};
+}  // namespace
+
+cocos2d::Node* CreateRewardPopup(const core::RewardChoice& reward,
+                                 const std::function<void(std::uint8_t)>& onPick) {
+    if (!onPick || !reward.pending || reward.count == 0 || reward.count > core::kMaxRewardChoices ||
+        (reward.kind != core::RewardKind::Card && reward.kind != core::RewardKind::Relic)) {
+        return nullptr;
+    }
+    for (std::uint8_t i = 0; i < reward.count; ++i) {
+        if (reward.kind == core::RewardKind::Card && reward.cards[i] >= core::kCardCount) return nullptr;
+        if (reward.kind == core::RewardKind::Relic && reward.relics[i] >= core::kRelicCount) return nullptr;
+    }
+    auto* popup = new RewardPopup(onPick);
+    if (!popup->Init(reward)) {
+        delete popup;
+        return nullptr;
+    }
+    popup->autorelease();
+    return popup;
+}
 }  // namespace game
