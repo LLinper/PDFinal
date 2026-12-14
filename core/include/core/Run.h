@@ -43,7 +43,6 @@ struct RewardChoice {
 struct RunStats {
     std::uint16_t battlesWon = 0;
     std::uint16_t roundsPlayed = 0;
-    std::int32_t  damageDealt = 0;
 };
 
 struct RunState {

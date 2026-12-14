@@ -1189,7 +1189,6 @@ void Test_Adventure_Create() {
         // 检查初始统计
         CHECK(state.stats.battlesWon == 0);
         CHECK(state.stats.roundsPlayed == 0);
-        CHECK(state.stats.damageDealt == 0);
 
         // 检查地图拓扑
         const std::uint8_t expectedNext[8][2] = {
