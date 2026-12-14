@@ -463,3 +463,107 @@ void Test_Turn_CreateShuffles() {
     }
     CHECK(!sameAsConfigured);
 }
+
+// --- DoD 第 6 条：同一剧本 1 人 / 2 人各跑一遍，玩家 0 的规则结果一致 -----------
+
+// 用首领的「群袭」（对全体玩家 10 点物理）作为共同剧本：它不挑单体目标，
+// 所以两种人数下玩家 0 受到的伤害相同；把下一招固定到 8 号「铁壁」，
+// 避免第二轮的单体随机目标影响对照。
+// 只比玩家 0 的规则字段（卡牌结算、承伤、护盾、状态、回合/阶段）与敌人的结算字段，
+// 不比牌序：两人模式多抽了 1 号的手牌，随机流本来就不同（02 §2.11）。
+void Test_Turn_SoloVsDuoRules() {
+    const auto craft = [](BattleState& state) {
+        GiveHandCard(state, 0, 0);  // 战士「打击」，打首领 8 + 2 = 10
+        ActorState& boss = state.actors[kEnemyActorBase];
+        boss.intent = 7;             // 群袭：对全体玩家 10 点物理
+        boss.intentTarget = 0;
+        boss.enemyScriptIndex = 2;   // 这一招之后按序列轮到 8 号「铁壁」
+    };
+    World solo = CraftWorld(MakeConfig(1, 2 /*首领*/), 101, craft);
+    World duo = CraftWorld(MakeConfig(2, 2 /*首领*/), 101, craft);
+    CHECK(solo.IsValid());
+    CHECK(duo.IsValid());
+    CHECK(solo.State().playerCount == 1);
+    CHECK(duo.State().playerCount == 2);
+
+    // 开局时玩家 0 的状态相同（同一角色、同一种子、同一张起手牌）。
+    CHECK(solo.State().actors[0].hp == duo.State().actors[0].hp);
+    CHECK(solo.State().actors[0].handCount == duo.State().actors[0].handCount);
+
+    // 同一个动作：玩家 0 打出「打击」。
+    const std::int16_t enemyHp = solo.State().actors[kEnemyActorBase].hp;
+    CHECK(solo.Step(PlayCard(0, 0, kEnemyActorBase)).code == StepCode::Ok);
+    CHECK(duo.Step(PlayCard(0, 0, kEnemyActorBase)).code == StepCode::Ok);
+    CHECK(solo.State().actors[kEnemyActorBase].hp == static_cast<std::int16_t>(enemyHp - 10));
+    CHECK(duo.State().actors[kEnemyActorBase].hp == solo.State().actors[kEnemyActorBase].hp);
+
+    // 结束第 1 轮：单人直接进敌人回合；双人等 1 号结束后才进。
+    CHECK(solo.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(duo.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(duo.Step(EndTurn(1)).code == StepCode::Ok);
+
+    const BattleState& soloAfter = solo.State();
+    const BattleState& duoAfter = duo.State();
+    CHECK(soloAfter.outcome == Outcome::Ongoing);
+    CHECK(duoAfter.outcome == Outcome::Ongoing);
+    CHECK(soloAfter.phase == Phase::PlayerAction);
+    CHECK(duoAfter.phase == Phase::PlayerAction);
+    CHECK(soloAfter.round == 2);
+    CHECK(duoAfter.round == 2);
+
+    // 玩家 0 的规则结果逐项一致。
+    CHECK(soloAfter.actors[0].hp == duoAfter.actors[0].hp);
+    CHECK(soloAfter.actors[0].hp ==
+          static_cast<std::int16_t>(soloAfter.actors[0].maxHp - 10));  // 群袭 10
+    CHECK(soloAfter.actors[0].shield == duoAfter.actors[0].shield);
+    CHECK(soloAfter.actors[0].energy == duoAfter.actors[0].energy);
+    CHECK(soloAfter.actors[0].handCount == duoAfter.actors[0].handCount);
+    CHECK(soloAfter.actors[0].hasEndedTurn == false);
+    CHECK(duoAfter.actors[0].hasEndedTurn == false);
+    CHECK(Layers(soloAfter.actors[0], StatusId::Poison) ==
+          Layers(duoAfter.actors[0], StatusId::Poison));
+    CHECK(Layers(soloAfter.actors[0], StatusId::Vulnerable) ==
+          Layers(duoAfter.actors[0], StatusId::Vulnerable));
+
+    // 敌人的结算字段也一致：血量、意图、下一招。
+    CHECK(soloAfter.actors[kEnemyActorBase].hp == duoAfter.actors[kEnemyActorBase].hp);
+    CHECK(soloAfter.actors[kEnemyActorBase].intent ==
+          duoAfter.actors[kEnemyActorBase].intent);
+    CHECK(soloAfter.actors[kEnemyActorBase].intent == 8);  // 铁壁
+}
+
+// --- DoD 第 7 条：首轮清盾（先全队清、再发「战斗开始」遗物的盾） ---------------
+
+// 两个人各带「铁誓」（战斗开始 +5 盾）。建局时先清全队盾、再发遗物盾，
+// 所以两个人的开场盾都在；进入第 2 轮时先清掉上一轮的盾，且「战斗开始」不再发一次。
+void Test_Turn_RoundStartClearsShield() {
+    BattleConfig cfg = MakeConfig(2, 0, 0);
+    for (std::uint8_t i = 0; i < 2; ++i) {
+        cfg.players[i].relics[0] = 1;  // 铁誓
+        cfg.players[i].relicCount = 1;
+    }
+    World world = World::Create(cfg, 102);
+    CHECK(world.IsValid());
+    CHECK(world.State().round == 1);
+    CHECK(world.State().battleStartApplied);
+    CHECK(world.State().actors[0].shield == 5);  // 第 1 轮的开场盾没有被自己清掉
+    CHECK(world.State().actors[1].shield == 5);
+
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    const StepResult result = world.Step(EndTurn(1));
+    CHECK(result.code == StepCode::Ok);
+
+    // 第 2 轮开头：上一轮残留的盾清零，且「战斗开始」遗物不再触发。
+    bool sawShieldCleared = false;
+    for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+        const Event& event = result.events[i];
+        if (event.type == EventType::ShieldCleared && event.target < 2) {
+            sawShieldCleared = true;
+        }
+    }
+    CHECK(sawShieldCleared);
+    CHECK(world.State().round == 2);
+    CHECK(world.State().battleStartApplied);
+    CHECK(world.State().actors[0].shield == 0);
+    CHECK(world.State().actors[1].shield == 0);
+}
