@@ -80,7 +80,21 @@ void Test_Snapshot_RejectsDeadHand();
 void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
 void Test_Lan_GuestMatchesHost();
-void Test_Adventure_Placeholder();
+void Test_Adventure_MakeBattleConfig();
+void Test_Adventure_EnterNode();
+void Test_Adventure_BattleVictory();
+void Test_Adventure_BattleDefeat();
+void Test_Adventure_InvalidBattleResult();
+void Test_Adventure_RewardDeterministic();
+void Test_Adventure_ChooseCard();
+void Test_Adventure_ChooseRelic();
+void Test_Adventure_FullChapter();
+void Test_Adventure_SnapshotRoundtrip();
+void Test_Adventure_SnapshotReward();
+void Test_Adventure_SnapshotReject();
+void Test_Adventure_SnapshotInvalidSource();
+void Test_Adventure_SnapshotIgnoresSlots();
+void Test_Adventure_Create();
 void Test_Protocol_Header();
 void Test_Protocol_Fragmentation();
 void Test_Protocol_Coalescing();
@@ -180,7 +194,21 @@ int main(int argc, char** argv) {
         {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
         {"lan:guest-replays", Test_Lan_GuestMatchesHost},
-        {"adventure", Test_Adventure_Placeholder},
+        {"adventure:make-battle-config", Test_Adventure_MakeBattleConfig},
+        {"adventure:enter-node", Test_Adventure_EnterNode},
+        {"adventure:battle-victory", Test_Adventure_BattleVictory},
+        {"adventure:battle-defeat", Test_Adventure_BattleDefeat},
+        {"adventure:invalid-battle-result", Test_Adventure_InvalidBattleResult},
+        {"adventure:reward-deterministic", Test_Adventure_RewardDeterministic},
+        {"adventure:choose-card", Test_Adventure_ChooseCard},
+        {"adventure:choose-relic", Test_Adventure_ChooseRelic},
+        {"adventure:full-chapter", Test_Adventure_FullChapter},
+        {"adventure:snapshot-roundtrip", Test_Adventure_SnapshotRoundtrip},
+        {"adventure:snapshot-reward", Test_Adventure_SnapshotReward},
+        {"adventure:snapshot-reject", Test_Adventure_SnapshotReject},
+        {"adventure:snapshot-invalid-source", Test_Adventure_SnapshotInvalidSource},
+        {"adventure:snapshot-ignores-slots", Test_Adventure_SnapshotIgnoresSlots},
+        {"adventure:create", Test_Adventure_Create},
         {"protocol.header", Test_Protocol_Header},
         {"protocol.fragmentation", Test_Protocol_Fragmentation},
         {"protocol.coalescing", Test_Protocol_Coalescing},
