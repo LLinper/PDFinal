@@ -97,6 +97,9 @@ core::BattleConfig MakeBattle() {
     return config;
 }
 
+}  // namespace
+
+// 外部链接：BattleView.h 已声明，BattleView.cpp 也调它（联机错误提示的同一份文案）。
 const char* LanErrorText(net::LanError error) {
     switch (error) {
     case net::LanError::VersionMismatch: return "协议版本不同，请使用同一个包";
@@ -107,6 +110,8 @@ const char* LanErrorText(net::LanError error) {
     default: return "联机消息处理失败";
     }
 }
+
+namespace {
 
 std::string EventText(const core::Event& event) {
     const auto amount = std::to_string(event.amount);
