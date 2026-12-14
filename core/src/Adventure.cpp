@@ -83,7 +83,6 @@ std::uint32_t RunChecksum(const RunState& state) {
     // 冒险统计
     HashValue(hash, state.stats.battlesWon, 2);
     HashValue(hash, state.stats.roundsPlayed, 2);
-    HashValue(hash, static_cast<std::uint32_t>(state.stats.damageDealt), 4);
 
     // 冒险结果及随机状态
     HashValue(hash, static_cast<std::uint8_t>(state.outcome), 1);
@@ -356,8 +355,7 @@ static bool ValidateRunState(const RunState& state) {
         }
     }
 
-    if (state.stats.battlesWon != battlesWon ||
-        state.stats.damageDealt < 0) {
+    if (state.stats.battlesWon != battlesWon) {
         return false;
     }
 
