@@ -95,6 +95,8 @@ void Test_Adventure_SnapshotReject();
 void Test_Adventure_SnapshotInvalidSource();
 void Test_Adventure_SnapshotIgnoresSlots();
 void Test_Adventure_Create();
+void Test_Chapter_ClearRun();
+void Test_Chapter_VictoryReachable();
 void Test_Protocol_Header();
 void Test_Protocol_Fragmentation();
 void Test_Protocol_Coalescing();
@@ -209,6 +211,8 @@ int main(int argc, char** argv) {
         {"adventure:snapshot-invalid-source", Test_Adventure_SnapshotInvalidSource},
         {"adventure:snapshot-ignores-slots", Test_Adventure_SnapshotIgnoresSlots},
         {"adventure:create", Test_Adventure_Create},
+        {"chapter:clear-run", Test_Chapter_ClearRun},
+        {"chapter:victory-reachable", Test_Chapter_VictoryReachable},
         {"protocol.header", Test_Protocol_Header},
         {"protocol.fragmentation", Test_Protocol_Fragmentation},
         {"protocol.coalescing", Test_Protocol_Coalescing},
