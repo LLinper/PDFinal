@@ -503,16 +503,46 @@ private:
 
     // One update is one command. Use its discard event to identify the played card
     // on both devices, including remote plays. Never infer a card from a changed index.
+    std::string EffectMessage(const core::Event& e) const {
+        const auto who = Name(e.target) + "    ";
+        switch (e.type) {
+        case EventType::Damage:
+            return who + "受到伤害 " + to_string(e.amount) + "    破盾 " +
+                   to_string(e.shieldAbsorbed) + "    掉血 " + to_string(e.hpLost);
+        case EventType::EnergyChanged:
+            return who + "能量 " + (e.amount > 0 ? "+" : "") + to_string(e.amount) +
+                   "    剩余 " + to_string(e.index);
+        case EventType::CardMoved:
+            if (!e.movedToDiscard && e.card < core::kCardCount)
+                return who + "抽到 " + core::kCards[e.card].name;
+            return {};
+        case EventType::ShieldCleared: return who + "护盾清空";
+        case EventType::ShieldChanged: return who + "护盾 +" + to_string(e.amount);
+        case EventType::Heal: return who + "回复 +" + to_string(e.amount);
+        case EventType::ActorDowned: return who + "倒下";
+        case EventType::StatusApplied: return who + Status(e.status) + " +" + to_string(e.amount);
+        case EventType::PhaseChanged: return e.phase == core::Phase::EnemyTurn ? "敌方行动" : "";
+        default: return {};
+        }
+    }
+
     void Queue(const core::Event* events, std::size_t count) {
         for (std::size_t i = 0; i < count; ++i) {
             const auto& e = events[i];
             if (e.type == EventType::CardMoved && e.movedToDiscard && e.card < core::kCardCount) {
+                // 核心最后才弃牌。只用它标明本次出牌，后面的效果保持原序。
+                log_->Append(Name(e.source) + "  打出  " + core::kCards[e.card].name);
                 events_.push_back(e);
                 break;
             }
         }
         for (std::size_t i = 0; i < count; ++i) {
             const auto& e = events[i];
+            auto line = EffectMessage(e);
+            if (e.type == EventType::Damage && e.source != e.target)
+                line = Name(e.source) + " → " + line;
+            if (!line.empty()) log_->Append(std::move(line));
+
             if (e.type == EventType::Damage || e.type == EventType::Heal ||
                 e.type == EventType::StatusApplied || e.type == EventType::ActorDowned ||
                 (e.type == EventType::ShieldChanged && e.amount > 0) ||
@@ -524,7 +554,6 @@ private:
     void ShowPlay(const core::Event& e) {
         const auto& card = core::kCards[e.card];
         message_ = Name(e.source) + "  打出  " + card.name;
-        log_->Append(message_);
         auto* tile = Node::create();
         tile->setPosition(session_ ? 570.f : 480.f, 335);
         addChild(tile);
@@ -545,7 +574,6 @@ private:
         if (e.type == EventType::CardMoved) { ShowPlay(e); return; }
         if (e.type == EventType::PhaseChanged) {
             message_ = "敌方行动";
-            log_->Append(message_);
             return;
         }
         if (e.target >= core::kMaxActors) return;
@@ -553,17 +581,14 @@ private:
         std::string floating;
         if (hit) {
             floating = e.hpLost ? "-" + to_string(e.hpLost) : "格挡";
-            message_ = Name(e.target) + "    受到伤害 " + to_string(e.amount) +
-                       "    破盾 " + to_string(e.shieldAbsorbed) + "    掉血 " + to_string(e.hpLost);
             time_ = 0.55f;
         } else {
             if (e.type == EventType::ShieldChanged) floating = "护盾 +" + to_string(e.amount);
             if (e.type == EventType::Heal) floating = "回复 +" + to_string(e.amount);
             if (e.type == EventType::ActorDowned) floating = "倒下";
             if (e.type == EventType::StatusApplied) floating = Status(e.status) + " +" + to_string(e.amount);
-            message_ = Name(e.target) + "    " + floating;
         }
-        log_->Append(hit && e.source != e.target ? Name(e.source) + " → " + message_ : message_);
+        message_ = EffectMessage(e);
         for (const auto& seat : seats_) {
             if (seat.id == e.source && hit && e.source != e.target && seat.sprite) {
                 const Vec2 step{seat.id == kEnemy ? -32.f : 32.f, 4};

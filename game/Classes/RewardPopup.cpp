@@ -14,19 +14,32 @@ using namespace cocos2d;
 using Key = EventKeyboard::KeyCode;
 constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
 
+const char* TargetText(core::TargetKind target) {
+    switch (target) {
+    case core::TargetKind::Self: return "自身";
+    case core::TargetKind::SingleEnemy: return "单个敌人";
+    case core::TargetKind::AllEnemies: return "全体敌人";
+    case core::TargetKind::SingleAlly: return "单个友方";
+    case core::TargetKind::AllAllies: return "全体友方";
+    }
+    return "";
+}
+
 std::string EffectText(const core::EffectDef& effect) {
-    const auto magnitude = effect.pct ? std::to_string(effect.pct) + "% 攻击力"
-                                      : std::to_string(effect.amount);
+    const std::string target = TargetText(effect.target);
+    const auto amount = std::to_string(effect.amount);
+    const auto basis = effect.kind == core::DamageKind::Magic ? "施放者魔法攻击力的" : "施放者物理攻击力的";
+    const auto value = effect.pct ? basis + std::to_string(effect.pct) + "%" : amount + " 点";
     switch (effect.verb) {
-    case core::EffectVerb::Damage: return "伤害 " + magnitude;
-    case core::EffectVerb::Shield: return "护盾 " + magnitude;
-    case core::EffectVerb::Heal: return "治疗 " + magnitude;
-    case core::EffectVerb::Draw: return "抽牌 " + magnitude;
-    case core::EffectVerb::Energy: return "能量 " + magnitude;
-    case core::EffectVerb::Poison: return "中毒 " + magnitude;
-    case core::EffectVerb::Vulnerable: return "脆弱 " + magnitude;
-    case core::EffectVerb::Regen: return "再生 " + magnitude;
-    case core::EffectVerb::DamageBonus: return "伤害 +" + magnitude;
+    case core::EffectVerb::Damage: return target + " · 基础伤害\n" + value;
+    case core::EffectVerb::Shield: return target + " · 获得护盾\n" + value;
+    case core::EffectVerb::Heal: return target + " 回复 " + value + "生命";
+    case core::EffectVerb::Draw: return target + " 抽 " + amount + " 张牌";
+    case core::EffectVerb::Energy: return target + " 获得 " + value + "能量";
+    case core::EffectVerb::Poison: return target + " 中毒 " + amount + " 层";
+    case core::EffectVerb::Vulnerable: return target + " 脆弱 " + amount + " 层";
+    case core::EffectVerb::Regen: return target + " 再生 " + amount + " 层";
+    case core::EffectVerb::DamageBonus: return target + " 伤害 +" + amount;
     }
     return {};
 }
@@ -43,6 +56,7 @@ const char* TimingText(core::RelicTiming timing) {
 
 Label* Text(Node& parent, const std::string& text, float size, Vec2 at) {
     auto* label = Label::createWithTTF(text, kFont, size);
+    label->setAlignment(TextHAlignment::CENTER);
     label->setPosition(at);
     parent.addChild(label);
     return label;
@@ -77,10 +91,10 @@ public:
                 Text(*this, card.name, 25, {x, center.y + 95});
                 Text(*this, std::to_string(card.cost) + " 能量", 18, {x, center.y + 53});
                 for (std::uint8_t j = 0; j < card.effectCount; ++j) {
-                    Text(*this, EffectText(card.effects[j]), 16, {x, center.y + 18 - j * 26.0f});
+                    Text(*this, EffectText(card.effects[j]), 15, {x, center.y + 15 - j * 44.0f});
                 }
                 if (card.lifestealPct > 0) {
-                    Text(*this, "吸血 " + std::to_string(card.lifestealPct) + "%", 16,
+                    Text(*this, "自身回复实际扣血量的" + std::to_string(card.lifestealPct) + "%", 15,
                          {x, center.y - 73});
                 }
             } else {
