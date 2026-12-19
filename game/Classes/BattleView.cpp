@@ -513,7 +513,7 @@ private:
             return who + "能量 " + (e.amount > 0 ? "+" : "") + to_string(e.amount) +
                    "    剩余 " + to_string(e.index);
         case EventType::CardMoved:
-            if (!e.movedToDiscard && e.card < core::kCardCount)
+            if (!e.movedToDiscard && e.target == Me() && e.card < core::kCardCount)
                 return who + "抽到 " + core::kCards[e.card].name;
             return {};
         case EventType::ShieldCleared: return who + "护盾清空";
@@ -538,6 +538,18 @@ private:
         }
         for (std::size_t i = 0; i < count; ++i) {
             const auto& e = events[i];
+            // 队友的每张入手牌对应一个事件，只合并相邻且同一人的抽牌。
+            if (e.type == EventType::CardMoved && !e.movedToDiscard && e.target != Me()) {
+                const auto first = i;
+                while (i + 1 < count) {
+                    const auto& next = events[i + 1];
+                    if (next.type != EventType::CardMoved || next.movedToDiscard ||
+                        next.target != e.target) break;
+                    ++i;
+                }
+                log_->Append("队友抽牌 " + to_string(i - first + 1) + " 张");
+                continue;
+            }
             auto line = EffectMessage(e);
             if (e.type == EventType::Damage && e.source != e.target)
                 line = Name(e.source) + " → " + line;
