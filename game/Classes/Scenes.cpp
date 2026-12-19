@@ -1,10 +1,12 @@
 #include "Scenes.h"
 
 #include <initializer_list>
-#include <iterator>
 #include <vector>
 
 #include <cocos2d.h>
+
+#include "BattleView.h"
+#include "CharacterSelectScene.h"
 
 namespace game {
 namespace {
@@ -15,22 +17,20 @@ constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
 const Color3B kText(239, 242, 249);
 const Color3B kFocused(124, 223, 219);
 
-enum class Page { MainMenu, Lobby, CharacterSelect, Map, Battle, Result, Quit };
-enum class Mode { Solo, Lan };
+enum class Page { MainMenu, Lobby, CharacterSelect, Quit };
 
 struct Route {
     const char* label;
     Page page;
-    Mode mode;
 };
 
-Scene* CreatePage(Page page, Mode mode);
+Scene* CreatePage(Page page);
 
 void Navigate(const Route& route) {
     auto* director = Director::getInstance();
     if (route.page == Page::Quit) {
         director->end();
-    } else if (auto* next = CreatePage(route.page, route.mode)) {
+    } else if (auto* next = CreatePage(route.page)) {
         director->replaceScene(next);
     }
 }
@@ -104,30 +104,18 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
     return scene;
 }
 
-Scene* CreatePage(Page page, Mode mode) {
-    const Route home{"返回主菜单", Page::MainMenu, mode};
-    const Route quit{"退出", Page::Quit, mode};
+Scene* CreatePage(Page page) {
+    const Route quit{"退出", Page::Quit};
     switch (page) {
     case Page::MainMenu:
-        return BuildPage("牌组冒险", {{"单机冒险", Page::CharacterSelect, Mode::Solo},
-                         {"局域网", Page::Lobby, Mode::Lan}, quit}, quit);
+        return BuildPage("牌组冒险", {{"单机冒险", Page::CharacterSelect},
+                         {"局域网", Page::Lobby}, quit}, quit);
     case Page::Lobby:
         return CreateLanLobby();
     case Page::CharacterSelect: {
-        const Route back = mode == Mode::Solo ? home : Route{"返回大厅", Page::Lobby, mode};
-        const Route onward = mode == Mode::Solo ? Route{"进入地图", Page::Map, mode}
-                                                : Route{"进入战斗", Page::Battle, mode};
-        return BuildPage("选择角色", {onward, back}, back);
+        auto* select = CreateCharacterSelect();
+        return select ? select : CreateMainMenu("选角界面暂不可用");
     }
-    case Page::Map:
-        return BuildPage("冒险地图", {{"进入战斗", Page::Battle, mode}, home}, home);
-    case Page::Battle: {
-        const Route back = mode == Mode::Solo ? Route{"返回地图", Page::Map, mode}
-                                              : Route{"返回大厅", Page::Lobby, mode};
-        return BuildPage("战斗", {{"查看结算", Page::Result, mode}, back}, back);
-    }
-    case Page::Result:
-        return BuildPage("结算", {home}, home);
     case Page::Quit:
         return nullptr;
     }
@@ -137,7 +125,7 @@ Scene* CreatePage(Page page, Mode mode) {
 }  // namespace
 
 cocos2d::Scene* CreateMainMenu(const char* notice) {
-    auto* scene = CreatePage(Page::MainMenu, Mode::Solo);
+    auto* scene = CreatePage(Page::MainMenu);
     if (scene && notice) {
         auto* message = Label::createWithTTF(notice, kFont, 20);
         if (message) {
@@ -150,38 +138,87 @@ cocos2d::Scene* CreateMainMenu(const char* notice) {
 
 void VerifySceneRoutes(void* target, bool& completed) {
     using Key = EventKeyboard::KeyCode;
-    struct Visit {
-        const char* title;
-        Key next;
-        bool selectSecond = false;
-    };
-    static constexpr Visit visits[] = {
-        {"牌组冒险", Key::KEY_ENTER},
-        {"选择角色", Key::KEY_F},
-        {"冒险地图", Key::KEY_ENTER},
-        {"战斗", Key::KEY_ENTER},
-        {"结算", Key::KEY_ENTER},
-        {"牌组冒险", Key::KEY_F, true},
-        {"联机大厅", Key::KEY_G},
-        {"牌组冒险", Key::KEY_ESCAPE},
-    };
+    enum class Step { Menu, Select, Map, Battle, Returned, Lobby, Back, Done };
+    enum class RouteTest { Leave, Lose, Win };
     auto* director = Director::getInstance();
-    director->getScheduler()->schedule([director, &completed, index = std::size_t{0}](float) mutable {
-        const auto* scene = director->getRunningScene();
-        const auto& visit = visits[index];
-        if (!scene || scene->getName() != visit.title) {
+    director->getScheduler()->schedule([director, &completed, step = Step::Lobby,
+                                       test = RouteTest::Leave, frame = director->getTotalFrames()](float) mutable {
+        // 加载资源时调度器可能在同一帧补跑多次，等场景切换后再派发下一键。
+        if (frame == director->getTotalFrames()) return;
+        frame = director->getTotalFrames();
+        auto* scene = director->getRunningScene();
+        if (!scene || completed) return;
+        const auto& name = scene->getName();
+        auto press = [director](Key key) {
+            EventKeyboard event(key, true);
+            director->getEventDispatcher()->dispatchEvent(&event);
+        };
+
+        switch (step) {
+        case Step::Menu:
+            if (name != "牌组冒险") break;
+            if (test == RouteTest::Win) CCLOG("scene-smoke battle exit OK");
+            press(Key::KEY_ENTER);
+            step = Step::Select;
+            return;
+        case Step::Select:
+            if (name != "选择角色") break;
+            press(Key::KEY_ENTER);
+            step = Step::Map;
+            return;
+        case Step::Map:
+            if (name != "冒险地图" || scene->getChildByName("章节奖励")) break;
+            press(Key::KEY_ENTER);
+            step = Step::Battle;
+            return;
+        case Step::Battle:
+            if (name == "战斗") {
+                if (test == RouteTest::Leave) {
+                    press(Key::KEY_ESCAPE);
+                    test = RouteTest::Win;
+                    step = Step::Menu;
+                } else if (!DriveChapterBattle(scene, test == RouteTest::Win)) {
+                    break;
+                }
+                return;
+            }
+            if (test == RouteTest::Lose && name == "战败结算") {
+                press(Key::KEY_R);
+                step = Step::Done;
+                return;
+            }
+            if (test != RouteTest::Win || name != "冒险地图" || !scene->getChildByName("章节奖励")) break;
+            press(Key::KEY_ENTER);
+            step = Step::Returned;
+            return;
+        case Step::Returned:
+            if (name != "冒险地图" || scene->getChildByName("章节奖励")) break;
+            press(Key::KEY_ESCAPE);
+            CCLOG("scene-smoke victory reward and map OK");
+            test = RouteTest::Lose;
+            step = Step::Menu;
+            return;
+        case Step::Lobby:
+            if (name != "牌组冒险") break;
+            press(Key::KEY_S);
+            press(Key::KEY_ENTER);
+            step = Step::Back;
+            return;
+        case Step::Back:
+            if (name != "联机大厅") break;
+            press(Key::KEY_G);
+            step = Step::Menu;
+            return;
+        case Step::Done:
+            if (name != "牌组冒险") break;
+            CCLOG("scene-smoke defeat result and menu OK");
+            completed = true;
             director->end();
             return;
         }
-        auto* dispatcher = director->getEventDispatcher();
-        if (visit.selectSecond) {
-            EventKeyboard down(Key::KEY_S, true);
-            dispatcher->dispatchEvent(&down);
-        }
-        EventKeyboard confirm(visit.next, true);
-        dispatcher->dispatchEvent(&confirm);
-        completed = ++index == std::size(visits);
-    }, target, 0.1f, static_cast<unsigned>(std::size(visits) - 1), 0.2f, false, "scene-smoke");
+        CCLOG("scene-smoke step %d unexpected scene: %s", static_cast<int>(step), name.c_str());
+        director->end();
+    }, target, 0.05f, CC_REPEAT_FOREVER, 0.2f, false, "scene-smoke");
 }
 
 }  // namespace game

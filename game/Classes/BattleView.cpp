@@ -184,6 +184,23 @@ public:
         return true;
     }
 
+    void SmokeKey(bool attack) {
+        if (!CanAct()) return;
+        int goal = Player().handCount;
+        if (attack) {
+            for (int i = 0; i < Player().handCount; ++i) {
+                if (core::IsAttackCard(Card(i)) && Card(i).cost <= Player().energy) {
+                    goal = i;
+                    break;
+                }
+            }
+        }
+        const auto key = selected_ || focus_ == goal ? Key::KEY_ENTER :
+                         goal == Player().handCount ? Key::KEY_A : Key::KEY_D;
+        EventKeyboard event(key, true);
+        getEventDispatcher()->dispatchEvent(&event);
+    }
+
 private:
     const core::World& World() const { return session_ ? session_->World() : practice_; }
     const core::BattleState& State() const { return World().State(); }
@@ -327,7 +344,8 @@ private:
 
     void Render() {
         hud_->removeAllChildren();
-        Write(*hud_, session_ ? "局域网  /  " + Name(Me()) : "单机练习  /  " + Name(Me()),
+        const auto mode = session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
+        Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
               18, {108,577}, gold);
         Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {577,577});
         Button(*hud_, kExit, "返回菜单", false, true);
@@ -717,6 +735,13 @@ Scene* Open(BattleView* view) {
 }
 
 }  // namespace
+
+bool DriveChapterBattle(cocos2d::Scene* scene, bool attack) {
+    auto* battle = dynamic_cast<BattleView*>(scene);
+    if (!battle) return false;
+    battle->SmokeKey(attack);
+    return true;
+}
 
 Scene* CreatePractice(std::uint8_t character) {
     if (character >= core::kCharacterCount || character > 1) return CreateMainMenu("角色不可用");

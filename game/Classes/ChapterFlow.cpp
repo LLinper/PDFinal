@@ -39,6 +39,7 @@ private:
             [self](std::uint8_t index) { self->Enter(index); },
             [] { Show(CreateMainMenu()); });
         if (!scene) return CreateMainMenu("地图界面暂不可用");
+
         if (state.reward.pending) {
             auto* popup = CreateRewardPopup(state.reward, [self](std::uint8_t index) {
                 if (self->adventure_.ChooseReward(index).code != core::RunCode::Ok) {
@@ -85,6 +86,7 @@ private:
         auto* result = CreateResultScene(state,
             [self] { Show(CreateChapter(self->characterId_, self->seed_)); },
             [] { Show(CreateMainMenu()); });
+        if (result) result->setName(state.outcome == core::RunOutcome::Defeat ? "战败结算" : "胜利结算");
         Show(result ? result : CreateMainMenu("结算界面暂不可用"));
     }
 
