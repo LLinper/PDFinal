@@ -22,6 +22,11 @@ void Show(Scene* scene) {
     Director::getInstance()->replaceScene(scene);
 }
 
+constexpr std::uint32_t NextSeed(std::uint32_t seed) {
+    return seed == UINT32_MAX ? 1u : seed + 1u;
+}
+static_assert(NextSeed(0) == 1 && NextSeed(1) == 2 && NextSeed(UINT32_MAX) == 1);
+
 class Chapter final : public std::enable_shared_from_this<Chapter> {
 public:
     Chapter(std::uint8_t characterId, std::uint32_t seed)
@@ -40,6 +45,14 @@ private:
             [] { Show(CreateMainMenu()); });
         if (!scene) return CreateMainMenu("地图界面暂不可用");
 
+        auto* info = new ChapterMapInfo();
+        info->seed = seed_;
+        info->checksum = adventure_.Save().checksum;
+        info->character = characterId_;
+        info->deckCount = state.deckCount;
+        scene->setUserObject(info);
+        info->release();
+
         if (state.reward.pending) {
             auto* popup = CreateRewardPopup(state.reward, [self](std::uint8_t index) {
                 if (self->adventure_.ChooseReward(index).code != core::RunCode::Ok) {
@@ -55,6 +68,8 @@ private:
     }
 
     void Enter(std::uint8_t index) {
+        // EnterNode 会先移动 currentNode，退出时必须回到选择节点之前。
+        const auto before = adventure_.Save();
         if (adventure_.EnterNode(index).code != core::RunCode::Ok) return;
         if (adventure_.State().reward.pending || adventure_.State().nodes[index].cleared) {
             Show(Map());
@@ -68,7 +83,13 @@ private:
         const auto self = shared_from_this();
         auto* battle = CreateChapterBattle(std::move(world),
             [self](const core::BattleState& final) { self->CompleteBattle(final); },
-            [] { Show(CreateMainMenu()); });
+            [self, before] {
+                if (!self->adventure_.Load(before)) {
+                    Show(CreateMainMenu("无法恢复战前进度"));
+                    return;
+                }
+                Show(self->Map());
+            });
         Show(battle ? battle : CreateMainMenu("无法打开战斗场景"));
     }
 
@@ -84,7 +105,7 @@ private:
         }
         const auto self = shared_from_this();
         auto* result = CreateResultScene(state,
-            [self] { Show(CreateChapter(self->characterId_, self->seed_)); },
+            [self] { Show(CreateChapter(self->characterId_, NextSeed(self->seed_))); },
             [] { Show(CreateMainMenu()); });
         if (result) result->setName(state.outcome == core::RunOutcome::Defeat ? "战败结算" : "胜利结算");
         Show(result ? result : CreateMainMenu("结算界面暂不可用"));

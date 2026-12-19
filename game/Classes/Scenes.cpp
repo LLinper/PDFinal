@@ -6,6 +6,7 @@
 #include <cocos2d.h>
 
 #include "BattleView.h"
+#include "ChapterFlow.h"
 #include "CharacterSelectScene.h"
 
 namespace game {
@@ -138,17 +139,23 @@ cocos2d::Scene* CreateMainMenu(const char* notice) {
 
 void VerifySceneRoutes(void* target, bool& completed) {
     using Key = EventKeyboard::KeyCode;
-    enum class Step { Menu, Select, Map, Battle, Returned, Lobby, Back, Done };
-    enum class RouteTest { Leave, Lose, Win };
+    enum class Step { Menu, Select, Map, Battle, Returned, Treasure, Branch, Escape,
+                      Restored, Restarted, Lobby, Back, Done };
+    enum class RouteTest { Win, Leave, Restart, Lose };
     auto* director = Director::getInstance();
     director->getScheduler()->schedule([director, &completed, step = Step::Lobby,
-                                       test = RouteTest::Leave, frame = director->getTotalFrames()](float) mutable {
+                                       test = RouteTest::Win, frame = director->getTotalFrames(),
+                                       seed = std::uint32_t{}, before = std::uint32_t{},
+                                       hero = std::uint8_t{}, cards = std::uint16_t{}](float) mutable {
         // 加载资源时调度器可能在同一帧补跑多次，等场景切换后再派发下一键。
         if (frame == director->getTotalFrames()) return;
         frame = director->getTotalFrames();
         auto* scene = director->getRunningScene();
         if (!scene || completed) return;
         const auto& name = scene->getName();
+        const auto* map = name == "冒险地图" ?
+            dynamic_cast<const ChapterMapInfo*>(scene->getUserObject()) : nullptr;
+        const bool reward = map && scene->getChildByName("章节奖励");
         auto press = [director](Key key) {
             EventKeyboard event(key, true);
             director->getEventDispatcher()->dispatchEvent(&event);
@@ -157,7 +164,6 @@ void VerifySceneRoutes(void* target, bool& completed) {
         switch (step) {
         case Step::Menu:
             if (name != "牌组冒险") break;
-            if (test == RouteTest::Win) CCLOG("scene-smoke battle exit OK");
             press(Key::KEY_ENTER);
             step = Step::Select;
             return;
@@ -167,36 +173,71 @@ void VerifySceneRoutes(void* target, bool& completed) {
             step = Step::Map;
             return;
         case Step::Map:
-            if (name != "冒险地图" || scene->getChildByName("章节奖励")) break;
+            if (!map || reward) break;
+            seed = map->seed;
+            hero = map->character;
+            cards = map->deckCount;
             press(Key::KEY_ENTER);
             step = Step::Battle;
             return;
         case Step::Battle:
             if (name == "战斗") {
                 if (test == RouteTest::Leave) {
-                    press(Key::KEY_ESCAPE);
-                    test = RouteTest::Win;
-                    step = Step::Menu;
+                    // 在已有战利品的第二场先结束一回合，再主动退出。
+                    press(Key::KEY_A);
+                    press(Key::KEY_ENTER);
+                    step = Step::Escape;
                 } else if (!DriveChapterBattle(scene, test == RouteTest::Win)) {
                     break;
                 }
                 return;
             }
-            if (test == RouteTest::Lose && name == "战败结算") {
-                press(Key::KEY_R);
-                step = Step::Done;
+            if (name == "战败结算" && (test == RouteTest::Restart || test == RouteTest::Lose)) {
+                press(test == RouteTest::Restart ? Key::KEY_ENTER : Key::KEY_R);
+                step = test == RouteTest::Restart ? Step::Restarted : Step::Done;
                 return;
             }
-            if (test != RouteTest::Win || name != "冒险地图" || !scene->getChildByName("章节奖励")) break;
+            if (test != RouteTest::Win || !reward) break;
             press(Key::KEY_ENTER);
             step = Step::Returned;
             return;
         case Step::Returned:
-            if (name != "冒险地图" || scene->getChildByName("章节奖励")) break;
-            press(Key::KEY_ESCAPE);
+            if (!map || reward || map->deckCount != cards + 1) break;
             CCLOG("scene-smoke victory reward and map OK");
+            press(Key::KEY_ENTER);
+            step = Step::Treasure;
+            return;
+        case Step::Treasure:
+            if (!reward) break;
+            press(Key::KEY_ENTER);
+            step = Step::Branch;
+            return;
+        case Step::Branch:
+            if (!map || reward) break;
+            before = map->checksum;
+            press(Key::KEY_ENTER);
+            test = RouteTest::Leave;
+            step = Step::Battle;
+            return;
+        case Step::Escape:
+            if (name != "战斗") break;
+            press(Key::KEY_ESCAPE);
+            step = Step::Restored;
+            return;
+        case Step::Restored:
+            if (!map || reward || map->checksum != before || map->seed != seed) break;
+            CCLOG("scene-smoke restored chapter checksum=%u", before);
+            press(Key::KEY_ENTER);
+            test = RouteTest::Restart;
+            step = Step::Battle;
+            return;
+        case Step::Restarted:
+            if (!map || reward || map->seed == seed || map->character != hero ||
+                map->deckCount != cards) break;
+            CCLOG("scene-smoke restart hero=%u seed=%u -> %u", unsigned(hero), seed, map->seed);
+            press(Key::KEY_ENTER);
             test = RouteTest::Lose;
-            step = Step::Menu;
+            step = Step::Battle;
             return;
         case Step::Lobby:
             if (name != "牌组冒险") break;

@@ -185,6 +185,8 @@ public:
     }
 
     void SmokeKey(bool attack) {
+        // 仅在自动验收中缩短连续跳过回合的播放等待，仍逐条处理事件。
+        if (!attack && time_ > 0.05f) time_ = 0.05f;
         if (!CanAct()) return;
         int goal = Player().handCount;
         if (attack) {
@@ -348,7 +350,7 @@ private:
         Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
               18, {108,577}, gold);
         Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {577,577});
-        Button(*hud_, kExit, "返回菜单", false, true);
+        Button(*hud_, kExit, onLeave_ ? "返回地图" : "返回菜单", false, true);
         Button(*hud_, kLog, "日志  L", false, true);
         for (const auto& seat : seats_) DrawSeat(seat);
         Write(*hud_, Hint(), 16, {480,218}, selected_ ? gold : ivory);
@@ -662,6 +664,8 @@ private:
     }
 
     void Leave(const char* notice = nullptr) {
+        // 已判胜负的章节战斗必须走 Finish，不能在结算动画中撤回。
+        if (onFinish_ && State().outcome != core::Outcome::Ongoing) return;
         closing_ = true;
         if (onLeave_) onLeave_();
         else Director::getInstance()->replaceScene(CreateMainMenu(notice));
