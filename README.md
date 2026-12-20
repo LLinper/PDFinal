@@ -2,33 +2,35 @@
 
 > 程序设计范式 · 期末项目 ｜ 卡牌构筑 ｜ 单机冒险 + 双人局域网共斗
 >
-> **当前状态**：框架、接口与数值已定稿；骨架已合入 `main`，规则层实现进行中。
+> **当前状态**：规则层、联机层、单机冒险界面和局域网对战已实现并合入 `main`。Debug / Release 自动测试、场景冒烟和本机双进程 LAN 冒烟均可复现；两台真机验收与发布包另见验收记录。
 
 **一句话**：每个玩家带一套卡组，共享一个玩家阶段，一边出牌一边看敌人下一招，在一章地图里一路打到首领。单机时 1 人走完整章；联机时两台机器各控 1 人，合作打一场。
 
 ---
 
-## 一、这个仓库先定了什么
+## 一、玩什么，怎么走
 
-一句话：**先把整个游戏的框架立起来，再往里填实现。**
+### 单机冒险
 
-第一版提交的不是成品代码，而是**整个游戏的框架 + 接口契约**：目录、分层、数据模型、命令与事件协议、伤害与结算顺序、快照格式、测试口径，全部在动手写业务代码之前定死。
+`主菜单 → 选角 → 地图 → 战斗 → 选牌奖励 → 地图 → … → 结算`
 
-| 已经定死的 | 在哪 | 意味着什么 |
-|---|---|---|
-| 分层与依赖方向 | 本文件 + [docs/01](docs/01_接口约定.md) §1 | 规则层不认识画面，可以脱离引擎单测 |
-| 数据模型与容量上限 | [docs/01](docs/01_接口约定.md) §3 | 每个角色/敌人一个只装数的结构体；整包可拷贝 |
-| 命令与事件协议 | [docs/01](docs/01_接口约定.md) §4–5 | 表现层只发意图、只播结果，不自己算 |
-| 写状态的三处入口 | [docs/01](docs/01_接口约定.md) §6 | `Create` / `Step` / `Load`；冒险另有一套只回写四个字段 |
-| 伤害与结算顺序 | [docs/02](docs/02_设计定稿_规则与实现方案.md) §2 | 八步公式、中毒/脆弱/护盾的时机全部写死 |
-| 死亡与终局检查点 | [docs/01](docs/01_接口约定.md) §3.4 | 每个原子效果后判一次，失败优先 |
-| 快照格式 | [docs/01](docs/01_接口约定.md) §7 | 两个 POD（战斗 / 冒险），断线重连、单测、存盘共用 |
-| 联机协议 | [docs/01](docs/01_接口约定.md) §13–14 | 消息头、请求号、状态版本、拒绝响应、字段编码 |
-| 测试口径 | [docs/01](docs/01_接口约定.md) §12 + [tests/README.md](tests/README.md) | 一条规则一条用例，含"显示 = 结算" |
+- 主菜单选「单机冒险」。选角页有战士、法师、修女、守卫四个角色，默认战士、种子 `1`；种子可以留默认或用数字键输入。
+- 地图是一章 3 层、8 个节点，完整路线经过 6 个节点。打完战斗、领完奖励后回到地图，血量（不自动回血）、牌组和遗物跨战斗继承。
+- 普通战斗胜利且牌组未满时，从三张牌里必选一张；进入宝箱节点时，从三件遗物里必选一件。未领奖励不能离开地图继续推进。
+- 战斗中点「返回地图」或按 `G / Esc` 可退出未分胜负的战斗；章节控制器会恢复到进入该节点前的存档。任一战斗战败或击败首领后进入结算。
+- 结算页显示胜利或失败、累计回合和剩余生命；可以回主菜单，也可以「再来一局」保留角色重开。
 
-**接口是硬的。** 改签名、改字段、改错误码，必须先改 `docs/01` 并让全队知道；代码可以重写，契约不能各写各的。
+### 局域网共斗
 
-## 二、一条主线，三层 + 一个测试壳
+`主菜单 → 局域网 → 建房 / 加入并准备 → 一场战斗 → 联机结算`
+
+- 主机点「建房并准备」（默认端口 `37777`）；客机填主机 IPv4 和同一端口，点「加入并准备」。同一台机器测试时地址用 `127.0.0.1`。
+- 当前大厅固定 **主机 · 战士，客机 · 法师**；双方各带初始牌组和四件遗物，合作打一场，没有任何战后奖励或跨战斗继承。
+- 主机裁决每一步并下发完整快照与事件；客机加载快照后再播事件。对方退出或断线时，另一方收到提示并回主菜单。
+
+**不做同屏分屏**：每台机器一套键鼠、一个窗口。
+
+## 二、分层、依赖与目录
 
 ```text
 game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++17）
@@ -37,124 +39,144 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
      └──────────── net/ 联机层 ───────────┘
 ```
 
-主线（课程要求的"完整一局"）：**主菜单 → 选角色 → 地图 → 战斗 → 结算 → 回主菜单**。
-
-| 层 | 目录 | 只做一件事 | 依赖 |
+| 层 | 目录 | 职责 | 依赖 |
 |---|---|---|---|
-| 规则层 | `core/` | 算：血量 / 护盾 / 状态 / 伤害 / 回合 / 抽牌 / 胜负 / 冒险 | 无（纯 C++17） |
-| 表现层 | `game/` | 画：场景、输入、动画 | core + net |
-| 联机层 | `net/` | 传：命令上行、快照与事件下行 | core（只用命令 / 事件 / 快照） |
-| 测试 | `tests/` | 验：不开窗口，直接跑规则和协议 | core + net |
+| 规则层 | `core/` | 算：血量、护盾、状态、伤害、回合、抽牌、胜负、冒险 | 无，纯 C++17 |
+| 表现层 | `game/` | 画：场景、输入、动画；只发命令、读状态、播事件 | core + net + cocos2d-x |
+| 联机层 | `net/` | 传：消息帧、消息字段、主机权威会话 | core + Winsock |
+| 测试 | `tests/` | 验：不开窗口，直接跑规则、冒险、协议和本机 LAN | core + net |
 
-依赖只能单向：`game → core`、`game → net`、`net → core`、`tests → core`。`core` 不许反向依赖任何东西；`net` 不许依赖引擎（这是它能被 `tests` 单测的前提）。
+依赖只能单向：`game → core`、`game → net`、`net → core`、`tests → core/net`。`core/` 不依赖引擎或画面；`tests.exe` 不加载 `game.exe` 或 cocos2d。
 
-**两种模式，流程不同**（第二轮审查要求写清）：
-
-| | 单机 1 人 | 联机 2 人（两台机器） |
+| 目录 | 内容 | 当前状态 |
 |---|---|---|
-| 流程 | 主菜单 → 选角色 → 地图 → 战斗 → 三选一 → 回地图 → … → 首领 → 结算 | 主菜单 → 创建/加入 → 各选角色 → 准备 → 打一场 → 结算 → 结束会话 |
-| 地图 | 1 章 3 层，约 8 节点 | **不进地图** |
-| 战后奖励 | 三选一加牌 | **没有** |
-| 跨战斗继承 | 血量（不自动回血）、牌组、遗物 | **不继承**，只一场 |
-| 人数上限 | 1 | 2 |
+| `core/` | 规则层静态库：`include/core/` 公共头 + `src/` 实现 | 已实现：战斗、牌堆、内容表、冒险、快照 |
+| `game/` | cocos2d-x 表现层：`Classes/` + `Resources/` | 已实现：单机章节、练习战斗、联机界面；含 11 张美术与中文字体 |
+| `net/` | 局域网联机：协议帧 / 字段、LAN 会话、双人战斗会话 | 已实现，2 人主机权威 |
+| `tests/` | 控制台测试程序 + `run_lan_smoke.ps1` | 13 个 `test_*.cpp`；两配置 111 条用例全通过 |
+| `proj.win32/` | VS 解决方案和 4 个工程 | `core`、`net`、`tests`、`game` 都在 `PDFinal.sln` 中 |
+| `docs/` | 接口契约、规则定稿、内容表、核对过的架构图 | 已定稿，入口见 [docs/README.md](docs/README.md) |
+| `ai-logs/` | 人机对话 → 落地改动的可追溯记录 | 35 篇日志 + 索引 |
+| `third_party/` | 引擎获取、许可证说明 | 引擎本体不入 git |
 
-**不做同屏分屏**——几个人挤一块屏幕是《胡闹厨房》那类游戏的要求；3～4 人只留接口，不实现。
+架构与调用关系见 [docs/README.md](docs/README.md) 所链接的两张图；改代码前先读 [docs/01_接口约定.md](docs/01_接口约定.md) 和 [docs/02_设计定稿_规则与实现方案.md](docs/02_设计定稿_规则与实现方案.md)。
 
-## 三、目录
+## 三、从干净机器开始
 
-| 目录 | 内容 | 现在的状态 |
+环境：Windows 10/11、Visual Studio 2026（MSVC v145）、Windows SDK `10.0.26100.0`、Git、PowerShell。以下命令都在仓库根、Visual Studio 开发人员 PowerShell 中执行。目标平台固定 **Win32**（不是 x64）。
+
+### 1. 准备引擎（不入 git）
+
+下载 cocos2d-x **3.17.2 完整包**（必须带 `external/`，不能只有源码），把整个引擎目录放到 `third_party/cocos2d-x-3.17.2`，然后按 [third_party/README.md](third_party/README.md) 的顺序单独编 Debug / Release 的 `libcocos2d`。路径不要含中文或空格。缺引擎时只有 `tests.vcxproj` 能单独编，整个解决方案和 `game` 编不过。
+
+### 2. 设置引擎路径
+
+```powershell
+$env:COCOS2DX_ROOT = "$PWD\third_party\cocos2d-x-3.17.2"
+```
+
+也可以不设：`game.vcxproj` 默认就找这个相对路径；引擎放在别处时才必须设。
+
+### 3. 构建两个配置
+
+```powershell
+msbuild .\proj.win32\PDFinal.sln /t:Rebuild /p:Configuration=Debug /p:Platform=Win32
+msbuild .\proj.win32\PDFinal.sln /t:Rebuild /p:Configuration=Release /p:Platform=Win32
+```
+
+两配置都应 0 error、0 warning。`PDFinal.sln` 默认会构建 `game`，所以整解决方案需要引擎；只想在没装引擎的机器上验证规则时，单独编测试工程即可：
+
+```powershell
+msbuild .\proj.win32\tests.vcxproj /p:Configuration=Debug /p:Platform=Win32
+```
+
+产物在 `bin\Debug\` 或 `bin\Release\`：`core.lib`、`net.lib`、`tests.exe`、`game.exe` 及运行所需的 DLL、`Resources/`。
+
+### 4. 跑自动测试
+
+```powershell
+.\bin\Debug\tests.exe
+$LASTEXITCODE
+.\bin\Release\tests.exe
+$LASTEXITCODE
+```
+
+两配置的期望输出都是 `111 run, 0 placeholders, 3765 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
+
+### 5. 启动游戏、场景冒烟和 LAN 冒烟
+
+```powershell
+# 正常启动；用鼠标或 W/A/S/D + F/Enter 操作
+.\bin\Debug\game.exe
+
+# 自动路由冒烟：会开窗口并按预定路线走一遍，不需要人点
+.\bin\Debug\game.exe --scene-smoke
+$LASTEXITCODE
+```
+
+`--scene-smoke` 成功时退出码 0，日志含获胜后领牌与回地图、退出恢复战前校验值、同角色重开换种子、战败结算四条。它覆盖场景接线与主要出口，不是真机或整章人工验收的替代品。
+
+LAN 自动冒烟在已经构建的 `tests.exe` 上跑，不需要打开游戏窗口：
+
+```powershell
+.\tests\run_lan_smoke.ps1 -Configuration Debug  -Scenario Handshake
+.\tests\run_lan_smoke.ps1 -Configuration Debug  -Scenario Battle
+.\tests\run_lan_smoke.ps1 -Configuration Debug  -Scenario Disconnect
+.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Handshake
+.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Battle
+.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Disconnect
+```
+
+脚本在本机起主客两个进程走回环地址，三场景 × 两配置都应退出 0。真实双机仍要在同一局域网的同一版本 `game.exe` 上走一遍。
+
+逐场景按键、联机大厅填法和战斗操作见 [game/README.md](game/README.md)；测试组织、断言和冒烟脚本见 [tests/README.md](tests/README.md)；工程配置见 [proj.win32/README.md](proj.win32/README.md)。
+
+## 四、读代码先看哪里
+
+| 位置 | 入口 | 作用 |
 |---|---|---|
-| `core/` | 规则层静态库：`include/core/` 头文件 + `src/` 实现 | 公共头文件、空实现和内容占位表 |
-| `game/` | cocos2d-x 表现层：`Classes/` 源码、`Resources/` 资源 | 只有 README |
-| `net/` | 局域网联机（2 人，主机权威） | 静态库工程占位 |
-| `tests/` | 控制台测试程序 | Runner 和 7 个占位用例 |
-| `proj.win32/` | VS 解决方案与项目配置 | 已有 `core` / `net` / `tests` 工程，待补 `game` |
-| `docs/` | 接口契约、规则定稿 | ✅ 已定稿 |
-| `ai-logs/` | AI 协作记录（课程要求可追溯） | 与提交一一对应的评审、搭建与审核记录 |
-| `third_party/` | 第三方依赖说明与许可证 | ✅ |
+| `core/src/World.cpp` | `World::Create` / `Step` / `PreviewDamage` / `PreviewSupport` / `CardFaceDamage` / `Save` / `Load` | 战斗唯一写入口；预览与结算共用同一套规则 |
+| `core/src/Adventure.cpp` | `Adventure::Create` / `EnterNode` / `MakeBattleConfig` / `ApplyBattleResult` / `ChooseReward` / `Save` / `Load` | 单机一章：地图、随机流、三选一、跨战斗继承 |
+| `core/src/Content.cpp` | `kCards`、`kCharacters`、`kRelics`、`kEnemies` 等 | 内容表是数据来源，改数值先改 `docs/03–07` |
+| `game/Classes/ChapterFlow.cpp` | `CreateChapter(characterId, seed)` | 唯一持有 `core::Adventure` 的控制器，串地图、战斗、奖励、结算 |
+| `game/Classes/BattleView.cpp` | `CreateChapterBattle` / `CreateBattleView` | 战斗呈现、输入、事件动画和日志；不自算规则 |
+| `game/Classes/Scenes.cpp` | `CreateMainMenu`、`VerifySceneRoutes` | 主菜单路由与 `--scene-smoke` 驱动 |
+| `net/LanSession.cpp`、`net/BattleSession.cpp` | `LanSession`、`BattleSession` | 握手/准备、主机权威结算、快照下发、拒绝与断线 |
+| `tests/main.cpp` | `cases[]` | 111 条用例清单；按名字即可找对应测试文件 |
 
-## 四、接口一览
+规格的权威来源是 `docs/01`（接口）和 `docs/02`（规则）；`core/include/core/` 是公共头，`Adventure` 与 `World` 都已实现，不再是空桩。修改签名、字段或错误码必须先改契约再改实现和用例。
 
-| 接口 | 形态 | 调用方 | 作用 |
-|---|---|---|---|
-| `World::Step` | `StepResult Step(const Command&)` | 表现层 / 测试 / 联机 | 唯一战斗入口 |
-| `World::CardFaceDamage` | `CardFace CardFaceDamage(...) const` | 表现层 | 卡面 `6(+2)` 的两个数 |
-| `World::PreviewDamage` | `DamagePreview PreviewDamage(...) const` | 表现层 | 总伤 / 破盾 / 掉血 / 是否击杀 |
-| `World::Save / Load` | `Snapshot Save() const;` `bool Load(const Snapshot&)` | 联机 / 测试 | 整包存取 |
-| `Adventure` | `EnterNode / ApplyBattleResult / ChooseReward` | 表现层 | 单机一章：地图、继承、三选一 |
-| `Event` | 定长结构，10 类 | core → 表现层 | 动画只认事件 |
-| `constexpr` 内容表 | 卡牌 / 遗物 / 角色 / 敌人招式 | core | 加内容 = 加一行数据 |
-| 测试 runner | `tests/` 自写约 30 行 | 测试 | 一条规则一条用例 |
+## 五、代码红线
 
-联机时主机每一步下发**「序号 + 完整快照 + 事件」**，客机 `Load` 快照直接刷界面，事件只负责动画——客机不需要靠事件反推状态。
+1. `core/` 不出现 `#include "cocos2d.h"`；规则必须能脱离引擎、无窗口运行。
+2. 战斗状态只用定长整数 / POD 槽位，不用 `std::string`、`std::vector`、指针或浮点；跨进程不 `memcpy` 整结构体。
+3. 派生值（含遗物加成）现算，不存成第二份真相。
+4. 战斗状态只能经 `World::Create` / `Step` / `Load` 修改；表现层只读状态、发命令。
+5. 伤害用整数；战斗随机只走 `RunState.rngState` / `World` 的单一随机流，不用 `rand()` 或时钟种子。相同种子和命令序列必须复现。
+6. 卡面显示、预览和实际结算调用同一套计算函数，不在界面里另算一份伤害。
+7. 新规则必须有用例；失败断言要能打印文件、行号、表达式。
+8. 卡牌和遗物数值、名字进内容表，不散落成按 ID 写死的分支。
+9. 改接口先同步 `docs/01`；改规则先同步 `docs/02`，再写用例和实现。
+10. 不直接修改 `third_party/` 的引擎文件；需要包装就放在 `game/Classes/`。
 
-公共头文件位于 `core/include/core/`，统一通过 `Core.h` 引用。`World` / `Adventure` 在 `core/src/` 中已有可链接的空实现。
+## 六、文档与协作
 
-详细签名、字段、错误码、容量上限见 **[docs/01_接口约定.md](docs/01_接口约定.md)**。
+- `main` 只经 PR 进入；功能分支由 B、C 互审，文档与测试收尾由 A 维护并开 PR。审阅人只写问题，不直接改对方分支。
+- 提交前缀：`feat` / `fix` / `docs` / `test` / `chore`。AI 参与内容要能追到 `ai-logs/`，索引见 [ai-logs/README.md](ai-logs/README.md)。
+- 文档入口：
+  - [docs/01_接口约定.md](docs/01_接口约定.md)：类型、字段、签名、错误码、容量、随机、协议和 DoD。
+  - [docs/02_设计定稿_规则与实现方案.md](docs/02_设计定稿_规则与实现方案.md)：回合五阶段、伤害八步、状态、角色、遗物、敌人、地图和操作规格。
+  - [docs/README.md](docs/README.md)：五张内容表的读法、口径及两张已核对的架构/调用关系图。
+  - [third_party/README.md](third_party/README.md)：引擎获取、校验、Debug/Release 编译及许可证。
 
-## 五、构建
+## 七、对照课程要求
 
-骨架环境为 Windows 10/11、Visual Studio 2026（MSVC v145）和 Windows SDK 10.0.26100。用 `proj.win32/PDFinal.sln` 构建 `Debug|Win32`，再运行 `bin\Debug\tests.exe`。命令见 [proj.win32/README.md](proj.win32/README.md)。
-
-`game` 工程后续使用 cocos2d-x 3.17.2，安装和编译引擎见 [third_party/README.md](third_party/README.md)。
-
-- 平台固定 **Win32**：现有引擎产物是 Win32（`build/Debug.win32/libcocos2d.lib`）。要上 x64 得先自己编一份 x64 引擎。
-- 解决方案已有 `core`（静态库）、`net`（静态库）和 `tests`（控制台 exe）。`game` 为后续补充的可执行程序。
-- **构建顺序**：`core` → `net` → `tests` / `game`。`tests` 不依赖 `game`，没装引擎的机器上也能跑规则和协议用例。
-- 配置约定见 [proj.win32/README.md](proj.win32/README.md)。
-- 编译选项：**C++17**、`/utf-8`（源码含中文注释，不加会出现 `C2001`）。
-
-## 六、代码红线
-
-评审就按这十条查，任何一条不过就是"不合契约"：
-
-1. `core/` 里出现 `#include "cocos2d.h"` → 打回。规则层必须能在没有窗口、没有 GPU 的机器上跑。
-2. 战斗状态里出现 `std::string` / `std::vector` / 指针 / `float` → 打回。整包要是 POD：进程内能整块拷贝，上线能按字段序列化（联机不 `memcpy` 结构体，见 `docs/01` §14）。
-3. 把"攻击力 + 遗物加成"算好存进状态 → 打回。派生值现算，避免两个真相。
-4. 除 `Create` / `Step` / `Load` 三处外改血量 / 护盾 / 手牌 → 打回。战斗内只有 `Step` 能改。
-5. 用 `double` 算伤害、用 `rand()` 取随机 → 打回。整数 + 单一 xorshift，同种子同结果。
-6. 卡面数字和实际结算各算一套 → 打回。两边必须调用同一个函数（有专门用例）。
-7. 新增规则不写用例 → 打回。`tests/` 里一条规则至少一条。
-8. 卡牌数值写死在 `if (cardId == ...)` 里 → 打回。进 `constexpr` 表。
-9. 改了接口不更新 `docs/01` → 打回。文档是契约。
-10. 直接改 `third_party/` 里的引擎文件 → 打回。要改行为就包装。
-
-## 七、第三方与许可证
-
-- cocos2d-x 3.17.2，MIT 许可；引擎源码与预编译依赖**不进 git**（约 800 MB），获取与校验见 [third_party/README.md](third_party/README.md)。
-- 引擎自带 `licenses/` 目录（33 份依赖许可证），提交作业时随源码一起交。
-- 除引擎外不引入任何第三方库：测试框架自己写（三十行），避免多一份许可证说明。
-
-## 八、分工与提交约定
-
-- `main` 只经 PR 进入；分支从 `main` 拉、合并后删除；一条提交只做一件事。
-- 提交前缀：`feat` / `fix` / `docs` / `test` / `chore`；AI 参与的实现加 `Co-authored-by`，并在 `ai-logs/` 留一条记录。
-- 先改 `docs/01`（接口）→ 再改 `tests`（用例）→ 最后写 `core`（实现）。
-- 吴的代码由张审，张、吕的代码由对方审；审的人不改被审代码，只写问题清单。
-- 分工随阶段调整，具体任务与排期在组内维护、不入库；以每人提交记录为准。
-
-## 九、文档索引
-
-| 文档 | 内容 |
+| 要求（选题三） | 落点 |
 |---|---|
-| [docs/01_接口约定.md](docs/01_接口约定.md) | 类型、字段、签名、错误码、容量、取整、随机、协议、完成标准 |
-| [docs/02_设计定稿_规则与实现方案.md](docs/02_设计定稿_规则与实现方案.md) | 规则定稿：回合五阶段、伤害八步、中毒 / 脆弱 / 护盾、角色、遗物、敌人、地图 |
-| [docs/03_数值表.csv](docs/03_数值表.csv) | 全部数值（85 行）：角色 / 状态 / 卡牌 / 遗物 / 敌人 / 遭遇 / 地图 / 兜底，每行标了依据章节 |
-| [docs/04_卡表.csv](docs/04_卡表.csv) | 四个角色各 8 张卡池、初始 10 张，卡面显示值已含加成 |
-| [docs/05_遗物表.csv](docs/05_遗物表.csv) | 4 件遗物：1 件入局自带 + 3 件宝箱，覆盖三个触发时机 |
-| [docs/06_关卡与遭遇表.csv](docs/06_关卡与遭遇表.csv) | 8 个节点的层 / 类型 / 内容 / 后继，3 个宝箱的位置 |
-| [docs/07_敌人表.csv](docs/07_敌人表.csv) | 3 个敌人逐招：目标、效果、固定数值、阶段切换 |
-| [third_party/README.md](third_party/README.md) | 引擎版本、许可证、获取与校验 |
-| [core/README.md](core/README.md) 等 | 各目录的边界与待填清单 |
-
-## 十、对照课程要求
-
-| 要求（选题三） | 我们的落点 |
-|---|---|
-| ≥2 角色，各自牌组与专属机制 | `core` 内容表：4 个角色（战士 / 法师 / 修女 / 守卫），每人 8 张牌 + 自身加成；单机选 1 个、联机各选 1 个 |
-| 抽牌 / 手牌 / 弃牌 / 洗牌 + 能量 | `Step` 内的牌堆操作 + `Event::CardMoved` |
-| 效果结算：优先级、清除时机、中毒叠层衰减、是否穿盾，文档与实现一致 | `docs/02` §2.1–2.4 定死；`tests` 逐条断言 |
-| ≥3 遗物，覆盖战斗开始 / 出牌 / 回合结束 | 4 件遗物（1 件入局自带 + 3 件宝箱各 1 件），时机见 `docs/02` §2.7 |
-| ≥2 普通敌人 + 1 首领，意图可见，≥1 随状态改变 | 敌人行为表 + `Event::IntentChanged` |
-| 单机 ≥1 章：分支、战后选牌、首领 | 1 人走完整章：8 节点 / 3 宝箱 / 战后三选一（`docs/02` §2.9） |
-| 局域网 2 人：创建 / 加入 / 准备 / 打完一场 | `net/`（主机权威，每步下发整包） |
+| ≥2 角色，各自牌组与专属机制 | 4 个角色（战士 / 法师 / 修女 / 守卫），每人 8 张牌 + 自身加成；单机选 1 个，局域网当前为战士 + 法师 |
+| 抽牌 / 手牌 / 弃牌 / 洗牌 + 能量 | `World::Step` 内的牌堆操作 + `Event::CardMoved` 等事件 |
+| 效果结算：优先级、清除时机、中毒叠层衰减、是否穿盾 | `docs/02` 定稿，`Step` 实现，`tests/` 逐条断言 |
+| ≥3 遗物，覆盖战斗开始 / 出牌 / 回合结束 | 4 件遗物（1 件初始 + 3 件宝箱），时机见 `docs/02` §2.7 |
+| ≥2 普通敌人 + 1 首领，意图可见，≥1 随状态改变 | 内容表 + `Event::IntentChanged` + 战斗界面意图显示 |
+| 单机 ≥1 章：分支、战后选牌、首领 | 1 人一章 8 节点、3 个宝箱、战后三选一、首领和结算页（`Adventure` + `ChapterFlow`） |
+| 局域网 2 人：创建 / 加入 / 准备 / 打完一场 | `net/` + `LanScenes`：主机权威，每步下发完整快照，协议和回环冒烟有自动验证 |

@@ -27,3 +27,19 @@
 - **07 敌人表**（3 个敌人，逐招一行）：`目标` 列写的是 `TargetKind` 枚举名，`数值` 是固定点数（敌人不走"攻击力 × 倍率"）。
 
 文档与表都标了 `【已定】` / `【待填】` / `【未验证】`。`【待填】` 的地方不要自己拍脑袋填死，先同步。
+
+## 架构与调用关系图
+
+两张图按当前实现核对过，配合 `docs/01` §1 和 `docs/02` 阅读：
+
+### 01 · 分层依赖
+
+![分层依赖：表现层、规则层、联机层与测试之间的依赖方向](diagrams/01_分层依赖.png)
+
+看依赖方向：`game → core/net`、`net → core`、`tests → core/net`，`core` 不反向依赖引擎或网络。图中还标出 A / B 的代码归属、`BattleModules.h` 的注入边界，以及 `DamageResolver` 是八步伤害公式的唯一来源（中毒和遗物直伤另走 `DealRawDamage`）。
+
+### 02 · 调用关系
+
+![调用关系：World、TurnEngine、EffectResolver、EnemyAI 与数据模块的调用方向](diagrams/02_调用关系.png)
+
+看一次命令的调用链：`World::Step` 分派到回合、效果和敌人 AI 模块，再回到 `DamageResolver` / `DeckOps`；事件由 A 侧模块产出，B 侧数据模块不发事件。图底列出 `DeckOps::Draw`、弃牌和洗牌的调用点，避免把“抽 / 弃”都归到同一个函数。
