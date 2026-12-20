@@ -15,6 +15,7 @@ void Test_Effect_HealAllAllies();
 void Test_Effect_ShieldSingleAlly();
 void Test_Card_MixedTarget();
 void Test_Effect_EnergyCap();
+void Test_Effect_DrawCard();
 void Test_Preview_EnergyCap();
 void Test_Preview_Unaffordable();
 void Test_Relic_CardPlayedAttack();
@@ -52,6 +53,8 @@ void Test_Turn_TwoPlayersEndTurn();
 void Test_Turn_StaleRoundRejected();
 void Test_Turn_CreateShuffles();
 void Test_Turn_GuardStartShield();
+void Test_Turn_SoloVsDuoRules();
+void Test_Turn_RoundStartClearsShield();
 void Test_Turn_RejectedKeepsState();
 void Test_Turn_EnemyActsAfterRound();
 void Test_Enemy_IntentAtStart();
@@ -131,6 +134,7 @@ int main(int argc, char** argv) {
         {"card:shield-ally", Test_Effect_ShieldSingleAlly},
         {"card:mixed-target", Test_Card_MixedTarget},
         {"card:energy-cap", Test_Effect_EnergyCap},
+        {"card:draw", Test_Effect_DrawCard},
         {"preview:energy-cap", Test_Preview_EnergyCap},
         {"preview:unaffordable", Test_Preview_Unaffordable},
         {"relic:card-played", Test_Relic_CardPlayedAttack},
@@ -168,6 +172,8 @@ int main(int argc, char** argv) {
         {"turn:stale-round", Test_Turn_StaleRoundRejected},
         {"turn:create-shuffles", Test_Turn_CreateShuffles},
         {"turn:guard-shield", Test_Turn_GuardStartShield},
+        {"turn:solo-vs-duo", Test_Turn_SoloVsDuoRules},
+        {"turn:round-start-clears-shield", Test_Turn_RoundStartClearsShield},
         {"turn:rejected-keeps-state", Test_Turn_RejectedKeepsState},
         {"turn:enemy-acts", Test_Turn_EnemyActsAfterRound},
         {"enemy:intent-start", Test_Enemy_IntentAtStart},
