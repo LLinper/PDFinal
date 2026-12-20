@@ -12,7 +12,7 @@ game/
 
 | 文件 | 职责 |
 |---|---|
-| `MainWin32.cpp`、`AppDelegate.cpp` | Win32 入口、cocos2d 启动、加载 `Resources` |
+| `MainWin32.cpp`、`AppDelegate.cpp` | Win32 入口、cocos2d 启动、1920×1080 可缩放窗口、加载 `Resources` |
 | `Scenes.cpp/.h` | 主菜单、页面路由、`--scene-smoke` 自动走场景 |
 | `CharacterSelectScene.cpp` | 单机选角与种子编辑 |
 | `MapScene.cpp`、`ResultScene.cpp`、`RelicBar.cpp` | 冒险地图（含进度 x/6）、冒险结算、战斗遗物条 |
@@ -37,6 +37,8 @@ msbuild .\proj.win32\PDFinal.sln /t:Rebuild /p:Configuration=Debug /p:Platform=W
 ```
 
 Release 把两处 `Debug` 改成 `Release`。`game.vcxproj` 会引用 `core`、`net`，构建后把当前配置的引擎 DLL 与整个 `game\Resources` 复制到 `bin\<Configuration>\`；因此可运行 `.\bin\Debug\game.exe`，也可在 VS 里把 `game` 设为启动项目。完整五步、测试和其他冒烟见 [根 README](../README.md)。
+
+窗口初始客户区是 **1920×1080**，允许缩放。所有场景仍用同一套 960×600 设计坐标，由 `SHOW_ALL` 整体等比缩放：首屏四张角色卡完整显示，窗口尺寸变化时不会重新排列或裁切 HUD。
 
 自动路由冒烟会打开窗口并按脚本切换页面，不需要人操作：
 
