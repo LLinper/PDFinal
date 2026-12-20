@@ -144,6 +144,12 @@ public:
         art::Panel(*this, {480,300}, {960,600}, {18,13,10,106});
         art::Panel(*this, {480,544}, {916,76});
         Text("冒险地图", {131,544}, 32, art::kFocus);
+        // All routes in this chapter visit six nodes, including treasure.
+        int cleared = 0;
+        for (Index i = 0; i < count_; ++i) {
+            if (run.nodes[i].cleared) ++cleared;
+        }
+        Text("进度  " + std::to_string(cleared) + "/6", {325,544}, 21, jade);
         Text("生命  " + std::to_string(run.hp) + " / " + std::to_string(run.maxHp) +
              "       牌组  " + std::to_string(run.deckCount) +
              "       遗物  " + std::to_string(run.relicCount), {660,544}, 21, art::kText);
