@@ -1,61 +1,72 @@
-# tests —— 单元测试
+# tests —— 自动化测试与本机联机冒烟
 
-不开窗口、不连网，直接喂命令、断言事件。**一条规则一条用例。**
+不开游戏窗口，直接发命令、断言状态和事件。**一条规则至少一条用例；空断言算 placeholder，不算通过。**
 
-## 为什么自己写 runner
+## 怎么构建、怎么跑
 
-引第三方测试框架就多一份许可证要说明（课程要求第三方源码单独目录 + license），而这里只需要三十行：
+`tests.exe` 只链 `core.lib`、`net.lib`、`Ws2_32.lib`，不需要引擎，也不需要先构建 `game`。在仓库根、Visual Studio 开发人员 PowerShell 中：
 
-```cpp
-static int g_fail = 0;
-#define CHECK(cond)                                                        \
-    do {                                                                   \
-        if (!(cond)) {                                                     \
-            ++g_fail;                                                      \
-            std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #cond);    \
-        }                                                                  \
-    } while (0)
+```powershell
+msbuild .\proj.win32\tests.vcxproj /t:Rebuild /p:Configuration=Debug /p:Platform=Win32
+.\bin\Debug\tests.exe
+$LASTEXITCODE
+
+msbuild .\proj.win32\tests.vcxproj /t:Rebuild /p:Configuration=Release /p:Platform=Win32
+.\bin\Release\tests.exe
+$LASTEXITCODE
 ```
 
-`main` 返回失败条数，0 才算过。
+当前完整口径（Debug、Release 相同）：
 
-## 骨架阶段的验收口径
+```text
+Tests: 111 run, 0 placeholders, 3765 checks, 0 failed checks
+```
 
-- runner、`main`、7 个 `test_*.cpp` 已就位，每个文件 1 条空用例：能编、能跑、返回码正确。骨架阶段**不许出现真实断言**——否则第一批"通过"是假的。
-- 验收时必须证明这套东西真的会红：把某条断言改成必假，跑一次应返回非 0 并打印 `文件:行号 表达式`；改回来应返回 0。跳过这一步，"全绿"很可能只是因为没有断言。
+正常退出码为 0；失败时 runner 逐条打印 `FAIL 文件:行号 表达式`，退出码等于失败断言数。`0 placeholders` 是硬要求：某个用例没有执行任何 `CHECK` 时也会单独打印 `PLACEHOLDER 名字`。
 
-## 组织
+命令行目前只有两种用法：无参数跑全量，或 `--protocol` 只跑名字以 `protocol.` 开头的协议用例。没有按单个用例名过滤的参数。完整构建和全部冒烟见 [根 README](../README.md)。
 
-- 一个 `.cpp` 一个主题：`test_damage.cpp`、`test_poison.cpp`、`test_deck.cpp`、`test_turn.cpp`、`test_snapshot.cpp`、`test_adventure.cpp`、`test_protocol.cpp`
-- 用例命名 `Test_<主题>_<断言>`，例：`Test_Damage_ShieldAbsorbsOverflow`
-- 每个用例自带 `BattleConfig`，不依赖别的用例的中间结果；冒险用例自带 `Adventure::Create`
-- **规则用例与协议用例在同一个 exe 里按文件分组**（第二轮审查建议拆开，我们判断一个 exe 更省事）：`tests` 同时链 `core.lib` 和 `net.lib`，但规则用例不许 include `net/` 的头，协议用例不许碰 `World` 的内部状态
+## runner 与组织
 
-## 必须覆盖（对应 02 §3.7）
+runner 只依赖标准库：`CHECK(condition)` 记录表达式、文件、行号并累加失败数；`RunTests` 逐条调用，最后输出 `run / placeholders / checks / failed` 并返回失败数。失败能定位到源码行，且没有额外的第三方测试框架许可证。
 
-| 用例 | 断言什么 |
+`tests/main.cpp` 的 `cases[]` 是总清单，测试函数按主题放在 13 个 `test_*.cpp` 中：
+
+| 文件组 | 覆盖 |
 |---|---|
-| 伤害八步 | 基础 / 加伤 / 脆弱 / 保底 / 护盾 / 掉血 / 吸血，逐步对得上 |
-| 卡面 = 实际 | `CardFace.base/bonus`、`DamagePreview.total/shieldAbsorbed/hpLost/lethal` 与 `Step` 发出的事件逐个相等 |
-| 中毒 | 叠层累加、每回合 −1、被盾挡住但层数照减、不被脆弱放大、不产生吸血 |
-| 脆弱 | 只放大攻击伤害、取最大值不累加、回合结束 −1 |
-| 护盾 | 该角色回合开始清零、上限 999、超过截断 |
-| 首轮清盾 | **两名玩家都不丢自己那份开场护盾**（先全队清、再发盾） |
-| 抽牌 | 抽牌堆空 → 弃牌堆洗回；手牌满则不抽 |
-| 能量 | 不够时 `Step` 返回 `NotEnoughEnergy`，且状态逐字节不变 |
-| 双人回合 | A 点结束后 B 还能出牌；A 的结束效果只结算一次；下一轮"已结束"标记清空；所有存活者都结束才进敌人回合 |
-| 判死检查点 | 群伤打死最后一名玩家立即失败；中毒死但身上有 Regen；玩家与敌人同一效果全灭按失败；敌人回合中玩家全灭后剩余敌人不再行动 |
-| 倒下 | 玩家 HP ≤ 0 后手牌弃掉、不能出牌、不被敌人选中、不阻塞敌人回合；**全部倒下才判失败** |
-| 遗物时机 | 战斗开始（首轮清盾之后、只给自己）、出牌时（只给出牌人）、回合结束（每人各触发一次） |
-| 冒险 | 选节点 → 打赢 → 三选一 → 下一场牌组里有新牌、血量接着算；回写只改四个字段 |
-| 快照 | `Save → Load` 后逐字节相等（含已结束回合、敌人序列进度、阶段切换、胜负）；版本不匹配、checksum 不符要拒绝且不改原状态 |
-| 协议 | 半包重组、一次读到两条能拆开、重复请求不重复结算、过期请求回 `StaleRequest`、拒绝响应带错误码 |
+| `test_turn.cpp`、`test_effects.cpp`、`test_poison.cpp`、`test_damage.cpp`、`test_deck.cpp` | 回合与阶段、出牌结算、伤害八步、预览与卡面、护盾/状态、抽牌与洗牌、遗物时机 |
+| `test_snapshot.cpp`、`test_content.cpp` | 战斗快照往返/拒绝、内容表约束 |
+| `test_adventure.cpp`、`test_chapter.cpp` | 冒险节点、战斗回写、选牌/宝箱、整章真打与胜利可达 |
+| `test_protocol.cpp`、`test_protocol_messages.cpp`、`test_lan_session.cpp`、`test_lan_battle.cpp` | 帧编解码、握手/请求字段、本机会话与主客确定性 |
 
-## 硬规矩
+每个用例自行构造 `BattleConfig` 或 `Adventure::Create`，不依赖前一个用例的残留状态；只在开局摆状态，中途通过 `World::Step`、`Adventure` 的公开接口推进。
 
-- 只在开局摆初始状态；中途不许改状态，只能通过 `Step` / `Adventure` 的公开接口。
-- 不许 `Sleep` / 读时钟 / 依赖随机以外的环境。
-- 失败信息必须能定位：打印文件、行号、表达式。
-- `tests` 里出现 `cocos2d.h` 就是错——它要能在没装引擎的机器上跑。
+当前套件包含 DoD 第 6 / 7 / 9 条的三条补充用例：`Test_Turn_SoloVsDuoRules`（同剧本 1 人 / 2 人规则字段对照）、`Test_Turn_RoundStartClearsShield`（首轮保留开场盾、第 2 轮清盾且战斗开始遗物不重发）、`Test_Effect_DrawCard`（「磨刀」Step 级抽 2 张并核事件，与 `PreviewSupport.draw` 对上）。它们只加测试，不改 `core/`、`net/` 或工程文件。
+
+## 本机 LAN 冒烟
+
+`run_lan_smoke.ps1` 不是单游戏窗口的手动操作：它在本机起主、客两个 `tests.exe` 进程走 `127.0.0.1` 临时端口，自动完成握手或战斗或断线，并比较主客输出，**不需要开游戏窗口，也不是两台真机的替代**。
+
+```powershell
+.\tests\run_lan_smoke.ps1 -Configuration Debug   -Scenario Handshake
+.\tests\run_lan_smoke.ps1 -Configuration Debug   -Scenario Battle
+.\tests\run_lan_smoke.ps1 -Configuration Debug   -Scenario Disconnect
+.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Handshake
+.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Battle
+.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Disconnect
+```
+
+- `Handshake`：建房/加入、准备后的两个快照不同，且都有合法回合与校验值。
+- `Battle`：主客一起打完一场；主客每一步的序列化快照/事件轨迹逐行一致，最终都是胜利汇总。
+- `Disconnect`：中途关闭客机会让主机确认为 `disconnected`。
+- 任一场景不满足断言时脚本抛错并返回非 0；六组都要通过，再用两窗口或两台真机走完整的界面操作。
+
+## 写用例的硬规矩
+
+- 一个主题一个文件；测试函数名 `Test_<主题>_<断言>`，在 `main.cpp` 声明并登记到 `cases[]`。
+- 每个用例自带构造、可单独运行、不依赖其他用例；不需要环境变量、时钟、休眠或外网。
+- 规则用例不包含 `net/` 头、不碰 `World` 私有状态；协议用例也不靠改 `World` 内部凑结果。
+- 失败信息必须可定位：断言用 `CHECK`，开局摆状态用 `TestHelpers.h` 里现有的 `MakeConfig` / `CraftWorld` / `GiveHandCard` 等辅助，不用会吞错的路径。
+- `tests/` 不出现 `cocos2d.h`，不能因缺引擎而构建失败。
 
 接口见 [../docs/01_接口约定.md](../docs/01_接口约定.md)，规则见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md)。
