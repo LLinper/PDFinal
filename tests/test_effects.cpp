@@ -145,6 +145,46 @@ void Test_Preview_Draw() {
     CHECK(preview.draw == 2);
 }
 
+// 「磨刀」的 Step 级结算：1 费抽 2 张，和预览的 draw == 2 对得上。
+// GiveHandCard 把 0 号槽摆成这张牌，手牌数为 1（其余槽是上一局的残留，不入有效区）；
+// 出牌时这张牌还在手牌里（最后才进弃牌堆），抽 2 后再弃掉它：1 - 1 + 2 = 2 张，能量 3 - 1 = 2。
+void Test_Effect_DrawCard() {
+    const core::World world = CraftWorld(MakeConfig(1), 70,
+                                         [](core::BattleState& state) { GiveHandCard(state, 0, 6); });
+    CHECK(world.State().actors[0].handCount == 1);
+    CHECK(world.State().actors[0].energy == 3);
+
+    const core::SupportPreview preview = world.PreviewSupport(0, 6, core::kNoActor, 0);
+    CHECK(preview.valid);
+    CHECK(preview.draw == 2);
+
+    core::World playing = world;
+    const core::StepResult result = playing.Step(PlayCard(0, 0, core::kNoActor));
+    CHECK(result.code == StepCode::Ok);
+
+    const core::ActorState& after = playing.State().actors[0];
+    CHECK(after.handCount == 2);
+    CHECK(after.energy == 2);
+
+    bool playedToDiscard = false;
+    std::uint8_t drawnToHand = 0;
+    for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+        const core::Event& event = result.events[i];
+        if (event.type != core::EventType::CardMoved || event.target != 0) {
+            continue;
+        }
+        if (event.movedToDiscard) {
+            if (event.card == 6) {
+                playedToDiscard = true;
+            }
+        } else {
+            ++drawnToHand;
+        }
+    }
+    CHECK(playedToDiscard);
+    CHECK(drawnToHand == 2);
+}
+
 // 纯伤害牌没有支援可预览。
 void Test_Preview_DamageCardNotSupport() {
     const core::World world = CraftWorld(MakeConfig(1), 61, [](core::BattleState&) {});
