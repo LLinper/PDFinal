@@ -1,4 +1,24 @@
 #pragma once
 
-// 战斗日志面板（要求 3：关键事件与效果的先后顺序要能追踪）。
-// 只有 BattleView 用，接口随 C2 定型，这里先放一个编译单元占位。
+#include <deque>
+#include <string>
+
+#include <cocos2d.h>
+
+namespace game {
+
+class BattleLog final : public cocos2d::Node {
+public:
+    CREATE_FUNC(BattleLog);
+    bool init() override;
+    void Append(std::string line);
+    void Scroll(int lines);
+
+private:
+    void Refresh();
+    std::deque<std::string> lines_;
+    std::size_t offset_ = 0;
+    cocos2d::Label* body_ = nullptr;
+};
+
+}  // namespace game
