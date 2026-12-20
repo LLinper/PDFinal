@@ -12,7 +12,9 @@
 
 #include <cocos2d.h>
 
+#include "BattleLog.h"
 #include "DemoArt.h"
+#include "RelicBar.h"
 #include "Scenes.h"
 
 namespace game {
@@ -31,6 +33,7 @@ const Color3B gold{255, 212, 125}, ivory{255, 241, 212}, jade{134, 235, 216}, re
 const Color4F bronze{0.66f, 0.46f, 0.24f, 1}, amber{1, 0.78f, 0.37f, 1};
 const Color4F ink{0.09f, 0.065f, 0.068f, 0.96f};
 const Rect kEnd{812, 89, 133, 51}, kExit{843, 559, 106, 33};
+const Rect kLog{718, 559, 115, 33};
 
 Label* Write(Node& parent, const std::string& text, float size, Vec2 point,
              Color3B color = ivory) {
@@ -116,7 +119,8 @@ struct Seat {
 
 class BattleView final : public Scene {
 public:
-    explicit BattleView(core::World world) : practice_(std::move(world)) {}
+    explicit BattleView(core::World world, BattleFinished onFinish = {}, std::function<void()> onLeave = {})
+        : practice_(std::move(world)), onFinish_(std::move(onFinish)), onLeave_(std::move(onLeave)) {}
     explicit BattleView(std::unique_ptr<net::BattleSession> session)
         : session_(std::move(session)) {}
 
@@ -135,19 +139,42 @@ public:
             auto* shadow = DrawNode::create();
             shadow->drawSolidCircle({seat.x, 311}, 69, 0, 52, 1, 0.13f, {0,0,0,0.48f});
             addChild(shadow);
-            const auto image = seat.id == kEnemy ? art::kEnemy :
-                (Actor(seat.id).characterId == 0 ? art::kWarrior : art::kMage);
-            seat.sprite = art::Place(*this, image, {seat.x, 406}, {177, 223});
+            const auto& actor = Actor(seat.id);
+            const char* image = nullptr;
+            if (seat.id == kEnemy) {
+                if (actor.enemyId == 0) image = art::kEnemy;
+            } else if (actor.characterId < 2) {
+                image = actor.characterId == 0 ? art::kWarrior : art::kMage;
+            }
+            if (image && FileUtils::getInstance()->isFileExist(image)) {
+                seat.sprite = art::Place(*this, image, {seat.x, 406}, {177, 223});
+            }
+            if (!seat.sprite) {
+                Plate(*this, {seat.x, 404}, 151, 166);
+                Write(*this, Name(seat.id), 24, {seat.x, 404}, seat.id == kEnemy ? red : jade);
+            }
         }
         hud_ = Node::create();
         addChild(hud_);
+        if (auto* relics = CreateRelicBar(Me(), Player())) {
+            // Relic slots stay fixed throughout a battle.
+            relics->setPosition(204.f, 554.f);
+            addChild(relics, 1);
+        }
+        log_ = BattleLog::create();
+        log_->setVisible(false);
+        addChild(log_, 10);
+        log_->Append("战斗开始");
         auto* keyboard = EventListenerKeyboard::create();
         keyboard->onKeyPressed = [this](Key key, Event*) { Press(key); };
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(keyboard, this);
         auto* mouse = EventListenerMouse::create();
         mouse->onMouseMove = [this](EventMouse* e) { Point({e->getCursorX(), e->getCursorY()}, false); };
         mouse->onMouseDown = [this](EventMouse* e) {
-            if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_RIGHT) Cancel();
+            if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_RIGHT) {
+                if (log_->isVisible()) ToggleLog();
+                else Cancel();
+            }
             if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_LEFT)
                 Point({e->getCursorX(), e->getCursorY()}, true);
         };
@@ -155,6 +182,25 @@ public:
         schedule([this](float dt) { Tick(dt); }, 0.03f, "battle");
         Render();
         return true;
+    }
+
+    void SmokeKey(bool attack) {
+        // 仅在自动验收中缩短连续跳过回合的播放等待，仍逐条处理事件。
+        if (!attack && time_ > 0.05f) time_ = 0.05f;
+        if (!CanAct()) return;
+        int goal = Player().handCount;
+        if (attack) {
+            for (int i = 0; i < Player().handCount; ++i) {
+                if (core::IsAttackCard(Card(i)) && Card(i).cost <= Player().energy) {
+                    goal = i;
+                    break;
+                }
+            }
+        }
+        const auto key = selected_ || focus_ == goal ? Key::KEY_ENTER :
+                         goal == Player().handCount ? Key::KEY_A : Key::KEY_D;
+        EventKeyboard event(key, true);
+        getEventDispatcher()->dispatchEvent(&event);
     }
 
 private:
@@ -170,7 +216,9 @@ private:
                State().outcome == core::Outcome::Ongoing && !Player().hasEndedTurn && Player().hp > 0;
     }
     std::string Name(ActorId id) const {
-        return id == kEnemy ? "荒野劫匪" : core::kCharacters[Actor(id).characterId].name;
+        if (id == kEnemy) return core::kEnemies[Actor(id).enemyId].name;
+        if (id < State().playerCount) return core::kCharacters[Actor(id).characterId].name;
+        return "战场";
     }
 
     void DrawSeat(const Seat& seat) {
@@ -298,10 +346,12 @@ private:
 
     void Render() {
         hud_->removeAllChildren();
-        Write(*hud_, session_ ? "局域网  /  " + Name(Me()) : "单机练习  /  " + Name(Me()),
+        const auto mode = session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
+        Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
               18, {108,577}, gold);
-        Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {480,577});
-        Button(*hud_, kExit, "返回菜单", false, true);
+        Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {577,577});
+        Button(*hud_, kExit, onLeave_ ? "返回地图" : "返回菜单", false, true);
+        Button(*hud_, kLog, "日志  L", false, true);
         for (const auto& seat : seats_) DrawSeat(seat);
         Write(*hud_, Hint(), 16, {480,218}, selected_ ? gold : ivory);
         auto* orb = DrawNode::create();
@@ -359,8 +409,14 @@ private:
         }
     }
 
+    void ToggleLog() {
+        log_->setVisible(!log_->isVisible());
+    }
+
     void Point(Vec2 p, bool click) {
         if (closing_) return;
+        if (log_->isVisible()) return;
+        if (click && kLog.containsPoint(p)) { ToggleLog(); return; }
         if (click && kExit.containsPoint(p)) { Leave(); return; }
         if (!CanAct()) return;
         if (selected_) {
@@ -396,6 +452,13 @@ private:
 
     void Press(Key key) {
         if (closing_) return;
+        if (key == Key::KEY_L) { ToggleLog(); return; }
+        if (log_->isVisible()) {
+            if (key == Key::KEY_ESCAPE || key == Key::KEY_G) ToggleLog();
+            if (key == Key::KEY_UP_ARROW) log_->Scroll(1);
+            if (key == Key::KEY_DOWN_ARROW) log_->Scroll(-1);
+            return;
+        }
         if (key == Key::KEY_G || key == Key::KEY_ESCAPE) {
             if (selected_) Cancel();
             else Leave();
@@ -460,16 +523,58 @@ private:
 
     // One update is one command. Use its discard event to identify the played card
     // on both devices, including remote plays. Never infer a card from a changed index.
+    std::string EffectMessage(const core::Event& e) const {
+        const auto who = Name(e.target) + "    ";
+        switch (e.type) {
+        case EventType::Damage:
+            return who + "受到伤害 " + to_string(e.amount) + "    破盾 " +
+                   to_string(e.shieldAbsorbed) + "    掉血 " + to_string(e.hpLost);
+        case EventType::EnergyChanged:
+            return who + "能量 " + (e.amount > 0 ? "+" : "") + to_string(e.amount) +
+                   "    剩余 " + to_string(e.index);
+        case EventType::CardMoved:
+            if (!e.movedToDiscard && e.target == Me() && e.card < core::kCardCount)
+                return who + "抽到 " + core::kCards[e.card].name;
+            return {};
+        case EventType::ShieldCleared: return who + "护盾清空";
+        case EventType::ShieldChanged: return who + "护盾 +" + to_string(e.amount);
+        case EventType::Heal: return who + "回复 +" + to_string(e.amount);
+        case EventType::ActorDowned: return who + "倒下";
+        case EventType::StatusApplied: return who + Status(e.status) + " +" + to_string(e.amount);
+        case EventType::PhaseChanged: return e.phase == core::Phase::EnemyTurn ? "敌方行动" : "";
+        default: return {};
+        }
+    }
+
     void Queue(const core::Event* events, std::size_t count) {
         for (std::size_t i = 0; i < count; ++i) {
             const auto& e = events[i];
             if (e.type == EventType::CardMoved && e.movedToDiscard && e.card < core::kCardCount) {
+                // 核心最后才弃牌。只用它标明本次出牌，后面的效果保持原序。
+                log_->Append(Name(e.source) + "  打出  " + core::kCards[e.card].name);
                 events_.push_back(e);
                 break;
             }
         }
         for (std::size_t i = 0; i < count; ++i) {
             const auto& e = events[i];
+            // 队友的每张入手牌对应一个事件，只合并相邻且同一人的抽牌。
+            if (e.type == EventType::CardMoved && !e.movedToDiscard && e.target != Me()) {
+                const auto first = i;
+                while (i + 1 < count) {
+                    const auto& next = events[i + 1];
+                    if (next.type != EventType::CardMoved || next.movedToDiscard ||
+                        next.target != e.target) break;
+                    ++i;
+                }
+                log_->Append("队友抽牌 " + to_string(i - first + 1) + " 张");
+                continue;
+            }
+            auto line = EffectMessage(e);
+            if (e.type == EventType::Damage && e.source != e.target)
+                line = Name(e.source) + " → " + line;
+            if (!line.empty()) log_->Append(std::move(line));
+
             if (e.type == EventType::Damage || e.type == EventType::Heal ||
                 e.type == EventType::StatusApplied || e.type == EventType::ActorDowned ||
                 (e.type == EventType::ShieldChanged && e.amount > 0) ||
@@ -499,22 +604,23 @@ private:
     void Animate(const core::Event& e) {
         time_ = 0.32f;
         if (e.type == EventType::CardMoved) { ShowPlay(e); return; }
-        if (e.type == EventType::PhaseChanged) { message_ = "敌方行动"; return; }
+        if (e.type == EventType::PhaseChanged) {
+            message_ = "敌方行动";
+            return;
+        }
         if (e.target >= core::kMaxActors) return;
         const bool hit = e.type == EventType::Damage;
         std::string floating;
         if (hit) {
             floating = e.hpLost ? "-" + to_string(e.hpLost) : "格挡";
-            message_ = Name(e.target) + "    受到伤害 " + to_string(e.amount) +
-                       "    破盾 " + to_string(e.shieldAbsorbed) + "    掉血 " + to_string(e.hpLost);
             time_ = 0.55f;
         } else {
             if (e.type == EventType::ShieldChanged) floating = "护盾 +" + to_string(e.amount);
             if (e.type == EventType::Heal) floating = "回复 +" + to_string(e.amount);
             if (e.type == EventType::ActorDowned) floating = "倒下";
             if (e.type == EventType::StatusApplied) floating = Status(e.status) + " +" + to_string(e.amount);
-            message_ = Name(e.target) + "    " + floating;
         }
+        message_ = EffectMessage(e);
         for (const auto& seat : seats_) {
             if (seat.id == e.source && hit && e.source != e.target && seat.sprite) {
                 const Vec2 step{seat.id == kEnemy ? -32.f : 32.f, 4};
@@ -558,12 +664,19 @@ private:
     }
 
     void Leave(const char* notice = nullptr) {
+        // 已判胜负的章节战斗必须走 Finish，不能在结算动画中撤回。
+        if (onFinish_ && State().outcome != core::Outcome::Ongoing) return;
         closing_ = true;
-        Director::getInstance()->replaceScene(CreateMainMenu(notice));
+        if (onLeave_) onLeave_();
+        else Director::getInstance()->replaceScene(CreateMainMenu(notice));
     }
 
     void Finish() {
         closing_ = true;
+        if (onFinish_) {
+            onFinish_(State());
+            return;
+        }
         auto* scene = Scene::create();
         scene->setName(session_ ? "联机结算" : "单机结算");
         art::Backdrop(*scene, art::kResult);
@@ -602,6 +715,9 @@ private:
 
     core::World practice_;
     std::unique_ptr<net::BattleSession> session_;
+    BattleFinished onFinish_;
+    std::function<void()> onLeave_;
+    BattleLog* log_ = nullptr;
     std::vector<Seat> seats_;
     Node* hud_ = nullptr;
     int focus_ = -1;
@@ -624,6 +740,13 @@ Scene* Open(BattleView* view) {
 
 }  // namespace
 
+bool DriveChapterBattle(cocos2d::Scene* scene, bool attack) {
+    auto* battle = dynamic_cast<BattleView*>(scene);
+    if (!battle) return false;
+    battle->SmokeKey(attack);
+    return true;
+}
+
 Scene* CreatePractice(std::uint8_t character) {
     if (character >= core::kCharacterCount || character > 1) return CreateMainMenu("角色不可用");
     core::BattleConfig config;
@@ -639,6 +762,11 @@ Scene* CreatePractice(std::uint8_t character) {
             player.relics[player.relicCount++] = id;
     auto* view = Open(new BattleView(core::World::Create(config, 20261213u)));
     return view ? view : CreateMainMenu("无法创建练习战斗");
+}
+
+Scene* CreateChapterBattle(core::World world, BattleFinished onFinish, std::function<void()> onLeave) {
+    if (!onFinish || !onLeave) return nullptr;
+    return Open(new BattleView(std::move(world), std::move(onFinish), std::move(onLeave)));
 }
 
 Scene* CreateBattleView(std::unique_ptr<net::BattleSession> session) {
