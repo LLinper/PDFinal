@@ -95,6 +95,10 @@ void Test_Adventure_ChooseCard();
 void Test_Adventure_ChooseRelic();
 void Test_Adventure_TreasureDraw();
 void Test_Adventure_RewardSemantics();
+void Test_Reward_CardProvider();
+void Test_Reward_RelicProvider();
+void Test_Reward_TeamProvider();
+void Test_Reward_TeamErrors();
 void Test_Adventure_FullChapter();
 void Test_Adventure_SnapshotRoundtrip();
 void Test_Adventure_SnapshotReward();
@@ -221,6 +225,10 @@ int main(int argc, char** argv) {
         {"adventure:choose-relic", Test_Adventure_ChooseRelic},
         {"adventure:treasure-draw", Test_Adventure_TreasureDraw},
         {"adventure:reward-semantics", Test_Adventure_RewardSemantics},
+        {"reward:card-provider", Test_Reward_CardProvider},
+        {"reward:relic-provider", Test_Reward_RelicProvider},
+        {"reward:team-provider", Test_Reward_TeamProvider},
+        {"reward:team-errors", Test_Reward_TeamErrors},
         {"adventure:full-chapter", Test_Adventure_FullChapter},
         {"adventure:snapshot-roundtrip", Test_Adventure_SnapshotRoundtrip},
         {"adventure:snapshot-reward", Test_Adventure_SnapshotReward},
