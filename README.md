@@ -101,7 +101,7 @@ $LASTEXITCODE
 $LASTEXITCODE
 ```
 
-两配置的期望输出都是 `122 run, 0 placeholders, 8372 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
+两配置的期望输出都是 `122 run, 0 placeholders, 8386 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
 
 ### 5. 启动游戏、场景冒烟和 LAN 冒烟
 
