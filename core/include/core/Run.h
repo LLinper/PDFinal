@@ -175,6 +175,10 @@ public:
     // 三选一：index 必须在 [0, reward.count) 内
     RunResult ChooseReward(std::uint8_t index);
 
+    // 正式跳过当前待选的卡牌/遗物：不改牌组、遗物和随机数，只清除待选态。
+    // 没有待选奖励返回 NotPending，冒险已结束返回 RunOver。
+    RunResult SkipReward();
+
     const RunState& State() const;
 
     RunSnapshot Save() const;
