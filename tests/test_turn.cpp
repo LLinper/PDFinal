@@ -567,3 +567,92 @@ void Test_Turn_RoundStartClearsShield() {
     CHECK(world.State().actors[0].shield == 0);
     CHECK(world.State().actors[1].shield == 0);
 }
+
+// K2a：真实执行每种新普通敌的完整循环，单体伤害和自身护盾分别校验。
+void Test_Enemy_K2Cycles() {
+    const std::uint16_t ids[] = {0, 1, 3, 4, 5};
+    const int hpLoss[][3] = {{12,0,6}, {7,0,13}, {6,12,0}, {4,5,0}, {3,4,0}};
+    const int shield[][3] = {{0,8,0}, {0,6,0}, {}, {}, {}};
+    for (int i = 0; i < 5; ++i) {
+        World world = World::Create(MakeConfig(1, ids[i]), 123);
+        CHECK(world.IsValid());
+        if (!world.IsValid()) continue;
+        const auto& def = kEnemies[ids[i]];
+        CHECK(world.State().actors[kEnemyActorBase].hp == def.maxHp);
+        for (int r = 0; r < def.intentCount; ++r) {
+            CHECK(world.State().actors[kEnemyActorBase].intent == def.intents[r]);
+            const int before = world.State().actors[0].hp;
+            CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+            CHECK(world.State().actors[0].hp == before - hpLoss[i][r]);
+            CHECK(world.State().actors[kEnemyActorBase].shield == shield[i][r]);
+        }
+        CHECK(world.State().actors[kEnemyActorBase].intent == def.intents[0]);
+    }
+}
+
+void Test_Enemy_K2MiniBossPhase() {
+    World full = World::Create(MakeConfig(1, 6), 124);
+    CHECK(full.IsValid());
+    CHECK(full.State().actors[kEnemyActorBase].intent == 18);
+    CHECK(full.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(full.State().actors[0].hp == 62);
+    CHECK(full.State().actors[kEnemyActorBase].intent == 19);
+    CHECK(full.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(full.State().actors[kEnemyActorBase].shield == 8);
+    CHECK(full.State().actors[kEnemyActorBase].intent == 20);
+    CHECK(full.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(full.State().actors[0].hp == 48);
+    CHECK(full.State().actors[kEnemyActorBase].intent == 18);
+
+    World half = CraftWorld(MakeConfig(1, 6), 125, [](BattleState& state) {
+        state.actors[kEnemyActorBase].hp = 39;
+    });
+    CHECK(half.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(!half.State().actors[kEnemyActorBase].enemyPhaseTwo);
+    CHECK(half.State().actors[kEnemyActorBase].intent == 19);
+
+    World below = CraftWorld(MakeConfig(2, 6), 126, [](BattleState& state) {
+        state.actors[kEnemyActorBase].hp = 38;
+        state.actors[kEnemyActorBase].intentTarget = 0;
+    });
+    CHECK(below.State().actors[kEnemyActorBase].intent == 18);
+    CHECK(below.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(below.Step(EndTurn(1)).code == StepCode::Ok);
+    CHECK(below.State().actors[0].hp == 62); // 先执行已显示的第一阶段意图
+    CHECK(below.State().actors[1].hp == 70);
+    CHECK(below.State().actors[kEnemyActorBase].enemyPhaseTwo);
+    CHECK(below.State().actors[kEnemyActorBase].intent == 21);
+    CHECK(below.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(below.Step(EndTurn(1)).code == StepCode::Ok);
+    CHECK(below.State().actors[0].hp == 55);
+    CHECK(below.State().actors[1].hp == 63);
+    CHECK(below.State().actors[kEnemyActorBase].intent == 22);
+    CHECK(below.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(below.Step(EndTurn(1)).code == StepCode::Ok);
+    CHECK(below.State().actors[kEnemyActorBase].intent == 21);
+}
+
+void Test_Enemy_K2SameTypeGroup() {
+    BattleConfig cfg = MakeConfig(1, 5);
+    cfg.enemyCount = 3;
+    cfg.enemyIds[1] = cfg.enemyIds[2] = 5;
+    World world = World::Create(cfg, 127);
+    CHECK(world.IsValid());
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.State().actors[0].hp == 61);
+    for (int i = 0; i < 3; ++i) {
+        CHECK(world.State().actors[kEnemyActorBase + i].hp == 16);
+        CHECK(world.State().actors[kEnemyActorBase + i].intent == 17);
+    }
+    // 一个甲虫死亡后，其他两个仍分别行动，不共享脚本进度或生命。
+    Snapshot snapshot = world.Save();
+    snapshot.state.actors[kEnemyActorBase].hp = 0;
+    snapshot.checksum = SnapshotChecksum(snapshot.state);
+    CHECK(world.Load(snapshot));
+    CHECK(world.Step(EndTurn(0)).code == StepCode::Ok);
+    CHECK(world.State().actors[0].hp == 53);
+    CHECK(world.State().actors[kEnemyActorBase].hp == 0);
+    CHECK(world.State().actors[kEnemyActorBase].intent == 17);
+    CHECK(world.State().actors[kEnemyActorBase + 1].intent == 16);
+    CHECK(world.State().actors[kEnemyActorBase + 2].intent == 16);
+}

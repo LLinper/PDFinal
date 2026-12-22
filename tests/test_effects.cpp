@@ -220,7 +220,7 @@ void Test_CardFace_NotDamageCard() {
     CHECK(face.bonus == 0);
 }
 
-// 打击打无盾敌人：8 + 2 = 10 全落在血上，打不倒 75 血的 E00。
+// 打击打无盾敌人：8 + 2 = 10 全落在血上，打不倒 46 血的山贼。
 void Test_DamagePreview_Basic() {
     const core::World world = core::World::Create(MakeConfig(1, 0, 0), 65);
     const core::DamagePreview preview = world.PreviewDamage(0, 0, kEnemyActorBase);

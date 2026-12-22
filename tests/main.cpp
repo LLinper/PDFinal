@@ -121,6 +121,10 @@ void Test_Content_Validate();
 void Test_Content_Count();
 void Test_Content_Pool();
 void Test_Content_Phase();
+void Test_Content_Enemies();
+void Test_Enemy_K2Cycles();
+void Test_Enemy_K2MiniBossPhase();
+void Test_Enemy_K2SameTypeGroup();
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::strncmp(argv[1], "--lan-", 6) == 0) {
@@ -243,6 +247,10 @@ int main(int argc, char** argv) {
         {"content.count", Test_Content_Count},
         {"content.pool", Test_Content_Pool},
         {"content.phase", Test_Content_Phase},
+        {"content.enemies", Test_Content_Enemies},
+        {"enemy:k2-cycles", Test_Enemy_K2Cycles},
+        {"enemy:k2-mini-boss", Test_Enemy_K2MiniBossPhase},
+        {"enemy:k2-same-type-group", Test_Enemy_K2SameTypeGroup},
     };
     if (argc == 2 && std::strcmp(argv[1], "--protocol") == 0) {
         auto first = std::begin(cases);

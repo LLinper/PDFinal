@@ -888,6 +888,9 @@ void Test_Adventure_Create() {
             NodeKind::Battle, NodeKind::Battle, NodeKind::Rest, NodeKind::Boss
         };
         const std::uint8_t expectedEnemyCount[13] = {1,1,2,1,1,1,0,1,3,3,1,0,1};
+        const std::uint16_t expectedEnemyIds[13][kMaxEncounterEnemies] = {
+            {0}, {1}, {4,4}, {3}, {1}, {6}, {}, {0}, {5,5,5}, {5,5,5}, {0}, {}, {2}
+        };
 
         for (std::uint8_t i = 0; i < 13; ++i) {
             const MapNode& node = state.nodes[i];
@@ -897,11 +900,14 @@ void Test_Adventure_Create() {
             CHECK(node.next[0] == expectedNext[i][0]);
             CHECK(node.next[1] == expectedNext[i][1]);
             CHECK(node.encounter.enemyCount == expectedEnemyCount[i]);
+            for (std::uint8_t e = 0; e < expectedEnemyCount[i]; ++e) {
+                CHECK(node.encounter.enemyIds[e] == expectedEnemyIds[i][e]);
+            }
             CHECK(!node.cleared);
         }
         CHECK(state.nodes[2].encounter.enemyIds[0] == state.nodes[2].encounter.enemyIds[1]);
-        CHECK(state.nodes[8].encounter.enemyIds[0] == 0);
-        CHECK(state.nodes[9].encounter.enemyIds[2] == 0);
+        CHECK(state.nodes[8].encounter.enemyIds[0] == 5);
+        CHECK(state.nodes[9].encounter.enemyIds[2] == 5);
         CHECK(state.nodes[12].encounter.enemyIds[0] == 2);
     }
 
@@ -992,7 +998,7 @@ void Test_Adventure_BlueprintRules() {
 }
 
 void Test_Adventure_GroupBattle() {
-    // 上支路 S02：两个相同占位敌人；建局必须得到 1 玩家 + 2 敌人。
+    // 上支路 S02：两只虚弱术士；建局必须得到 1 玩家 + 2 敌人。
     Adventure two = Adventure::Create(0, 12345);
     CHECK(two.IsValid());
     if (!two.IsValid()) return;
@@ -1005,7 +1011,7 @@ void Test_Adventure_GroupBattle() {
     BattleConfig config = two.MakeBattleConfig();
     CHECK(config.playerCount == 1);
     CHECK(config.enemyCount == 2);
-    CHECK(config.enemyIds[0] == 0 && config.enemyIds[1] == 0);
+    CHECK(config.enemyIds[0] == 4 && config.enemyIds[1] == 4);
     World twoWorld = World::Create(config, two.State().rngState);
     CHECK(twoWorld.IsValid());
     if (twoWorld.IsValid()) {
@@ -1036,7 +1042,7 @@ void Test_Adventure_GroupBattle() {
     CHECK(two.State().hp == 30);
     CHECK(two.State().reward.pending);
 
-    // 上支路 S08：三个甲虫占位；建局必须得到 1 玩家 + 3 敌人并通过四槽。
+    // 上支路 S08：三只甲虫；建局必须得到 1 玩家 + 3 敌人并通过四槽。
     Adventure three = Adventure::Create(0, 12345);
     CHECK(three.IsValid());
     if (!three.IsValid()) return;
@@ -1052,7 +1058,7 @@ void Test_Adventure_GroupBattle() {
     CHECK(three.EnterNode(8).code == RunCode::Ok);
     BattleConfig config3 = three.MakeBattleConfig();
     CHECK(config3.enemyCount == 3);
-    CHECK(config3.enemyIds[0] == 0 && config3.enemyIds[1] == 0 && config3.enemyIds[2] == 0);
+    CHECK(config3.enemyIds[0] == 5 && config3.enemyIds[1] == 5 && config3.enemyIds[2] == 5);
     World threeWorld = World::Create(config3, three.State().rngState);
     CHECK(threeWorld.IsValid());
     if (threeWorld.IsValid()) {

@@ -78,15 +78,15 @@ constexpr CharacterDef kCharacters[] = {
 };
 
 constexpr IntentDef kIntents[] = {
-    // 普通敌0（0-2）
+    // 山贼 A（0-2）
     {0,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,12,0}},1,"直击"},
     {1,TargetKind::Self,{{EffectVerb::Shield,TargetKind::Self,DamageKind::None,8,0}},1,"戒备"},
     {2,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,6,0}},1,"术击"},
 
-    // 普通敌1（3-5）
-    {3,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,7,0}},1,"侵蚀"},
-    {4,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,14,0}},1,"重击"},
-    {5,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,7,0}},1,"侵蚀"},
+    // 重甲兵 C（3-5）
+    {3,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,7,0}},1,"锤击"},
+    {4,TargetKind::Self,{{EffectVerb::Shield,TargetKind::Self,DamageKind::None,6,0}},1,"举盾"},
+    {5,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,13,0}},1,"重锤"},
 
     // 首领第一阶段（6-8）
     {6,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,18,0}},1,"重击"},
@@ -96,13 +96,36 @@ constexpr IntentDef kIntents[] = {
     // 首领第二阶段（9-11）
     {9,TargetKind::AllEnemies,{{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Phys,12,0}},1,"群袭"},
     {10,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,9,0}},1,"腐蚀"},
-    {11,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,22,0}},1,"处决"}
+    {11,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,22,0}},1,"处决"},
+
+    // 术士（12-13）
+    {12,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,6,0}},1,"暗术"},
+    {13,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,12,0}},1,"咒击"},
+
+    // 术士（虚弱）（14-15）
+    {14,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,4,0}},1,"微弱暗术"},
+    {15,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,5,0}},1,"微弱咒击"},
+
+    // 甲虫（16-17）
+    {16,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,3,0}},1,"啃咬"},
+    {17,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,4,0}},1,"突刺"},
+
+    // 小Boss（18-22）
+    {18,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,8,0}},1,"强击"},
+    {19,TargetKind::Self,{{EffectVerb::Shield,TargetKind::Self,DamageKind::None,8,0}},1,"护身"},
+    {20,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,14,0}},1,"猛击"},
+    {21,TargetKind::AllEnemies,{{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Phys,7,0}},1,"震荡"},
+    {22,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,10,0}},1,"追击"},
 };
 
 constexpr EnemyDef kEnemies[] = {
-    {0,75,{0,1,2},3,0,0,0,"普通敌0"},
-    {1,80,{3,4,5},3,0,0,0,"普通敌1"},
-    {2,180,{6,7,8,9,10,11},3,50,3,3,"首领"}
+    {0,46,{0,1,2},3,0,0,0,"山贼"},
+    {1,50,{3,4,5},3,0,0,0,"重甲兵"},
+    {2,180,{6,7,8,9,10,11},3,50,3,3,"首领"},
+    {3,42,{12,13},2,0,0,0,"术士"},
+    {4,22,{14,15},2,0,0,0,"术士（虚弱）"},
+    {5,16,{16,17},2,0,0,0,"甲虫"},
+    {6,78,{18,19,20,21,22},3,50,3,2,"小Boss"}
 };
 
 constexpr std::uint16_t kCardCount = static_cast<uint16_t>(std::size(kCards));

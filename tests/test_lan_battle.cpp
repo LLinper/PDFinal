@@ -9,7 +9,9 @@ using namespace net;
 using namespace core;
 
 BattleConfig Config() {
-    auto config = tests::MakeConfig(2, 0);
+    // K2a 山贼仅 46 HP，双人可能首轮击倒；改用 78 HP 小Boss，
+    // 保留原烟测至少进入第二轮的跨回合网络同步验收。
+    auto config = tests::MakeConfig(2, 6);
     for (auto& player : config.players) {
         for (RelicId relic = 0; relic < kRelicCount; ++relic) {
             player.relics[player.relicCount++] = relic;
