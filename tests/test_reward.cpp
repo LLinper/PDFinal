@@ -1,5 +1,6 @@
 #include "TestRunner.h"
 #include "core/Core.h"
+#include "../core/src/AdventureInternal.h"
 
 using namespace core;
 
@@ -116,10 +117,21 @@ void Test_Reward_RelicProvider() {
     CHECK(repeat.nextRng == draw.nextRng);
     CHECK(SameOffer(repeat.choice, draw.choice));
 
-    // 只剩两件合法候选时拒绝，不返回 1～2 件，也不推进传入的随机态。
-    ++player.relicCount;
-    player.relics[player.relicCount - 1] = 1;
-    const RewardDraw shortPool = DrawRelicReward(player, 50u);
+    // 用独立的两件宝箱遗物表构造候选不足；不依赖正式内容表只有三件 Treasure。
+    // 仍走和 DrawRelicReward 相同的校验与失败收口，不返回 1～2 件，也不推进随机态。
+    const RelicDef shortRelics[] = {
+        {0, RelicTiming::Passive, RelicObtain::Initial,
+         {EffectVerb::DamageBonus, TargetKind::Self, DamageKind::None, 2, 0},
+         "初始"},
+        {1, RelicTiming::BattleStart, RelicObtain::Treasure,
+         {EffectVerb::Shield, TargetKind::Self, DamageKind::None, 5, 0},
+         "候选一"},
+        {2, RelicTiming::CardPlayed, RelicObtain::Treasure,
+         {EffectVerb::Shield, TargetKind::Self, DamageKind::None, 1, 0},
+         "候选二"},
+    };
+    const RewardDraw shortPool = DrawRelicRewardWithTable(
+        shortRelics, 3, MakeRewardPlayer(0, 10), 50u);
     CHECK(shortPool.code == RunCode::InternalError);
     CHECK(EmptyOffer(shortPool.choice));
     CHECK(shortPool.nextRng == 50u);

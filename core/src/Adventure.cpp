@@ -159,17 +159,24 @@ RewardDraw DrawCardReward(const PlayerSetup& player,
     return result;
 }
 
-RewardDraw DrawRelicReward(const PlayerSetup& player,
-                           const std::uint32_t rngState) {
+RewardDraw DrawRelicRewardWithTable(const RelicDef* relics,
+                                    const std::uint16_t relicCount,
+                                    const PlayerSetup& player,
+                                    const std::uint32_t rngState) {
     RewardDraw result{};
     result.nextRng = rngState;
-    if (player.relicCount > kMaxRelics) {
+    if (relics == nullptr || relicCount > kMaxRelicDefs ||
+        player.relicCount > kMaxRelics) {
         result.code = RunCode::InternalError;
         return result;
     }
 
     for (std::uint8_t i = 0; i < player.relicCount; ++i) {
-        if (player.relics[i] >= kRelicCount) {
+        bool known = false;
+        for (std::uint16_t j = 0; j < relicCount && !known; ++j) {
+            known = relics[j].id == player.relics[i];
+        }
+        if (!known) {
             result.code = RunCode::InternalError;
             return result;
         }
@@ -190,7 +197,7 @@ RewardDraw DrawRelicReward(const PlayerSetup& player,
     // §9 第 6 条：从全部未拥有的宝箱来源中无放回洗牌并取前三。
     std::uint32_t nextRng = rngState;
     const RewardChoice choice = DrawTreasureReward(
-        kRelics, kRelicCount, player.relics, player.relicCount, nextRng);
+        relics, relicCount, player.relics, player.relicCount, nextRng);
     if (choice.count != kMaxRewardChoices) {
         result.code = RunCode::InternalError;
         return result;
@@ -199,6 +206,11 @@ RewardDraw DrawRelicReward(const PlayerSetup& player,
     result.choice = choice;
     result.nextRng = nextRng;
     return result;
+}
+
+RewardDraw DrawRelicReward(const PlayerSetup& player,
+                           const std::uint32_t rngState) {
+    return DrawRelicRewardWithTable(kRelics, kRelicCount, player, rngState);
 }
 
 TeamRewardDraw DrawTeamRewards(const RewardKind kind,
