@@ -122,6 +122,10 @@ void Test_Content_Count();
 void Test_Content_Pool();
 void Test_Content_Phase();
 void Test_Content_Enemies();
+void Test_Content_K2b();
+void Test_Effect_K2bCards();
+void Test_Effect_K2bRelics();
+void Test_Adventure_K2bRewards();
 void Test_Enemy_K2Cycles();
 void Test_Enemy_K2MiniBossPhase();
 void Test_Enemy_K2SameTypeGroup();
@@ -248,6 +252,10 @@ int main(int argc, char** argv) {
         {"content.pool", Test_Content_Pool},
         {"content.phase", Test_Content_Phase},
         {"content.enemies", Test_Content_Enemies},
+        {"content.k2b", Test_Content_K2b},
+        {"effect:k2b-cards", Test_Effect_K2bCards},
+        {"effect:k2b-relics", Test_Effect_K2bRelics},
+        {"adventure:k2b-rewards", Test_Adventure_K2bRewards},
         {"enemy:k2-cycles", Test_Enemy_K2Cycles},
         {"enemy:k2-mini-boss", Test_Enemy_K2MiniBossPhase},
         {"enemy:k2-same-type-group", Test_Enemy_K2SameTypeGroup},

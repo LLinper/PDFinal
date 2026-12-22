@@ -248,7 +248,7 @@ void Test_Chapter_ClearRun() {
     // 四个角色都用固定种子真打一整章，必须走到终局（通关或在战斗中败北），
     // 中途每一场都是真的 World，不是造出来的战果。
     //
-    // K2a 尚未加入新卡/遗物；固定出牌策略不代表最优玩法。
+    // K2b 加入新卡及遗物；固定出牌策略不代表最优玩法。
     // 本用例保留真实战败及其回写检查，能否通关由下一条用例单独盯。
     bool sawDefeat = false;
     for (std::uint8_t id = 0; id < kCharacterCount; ++id) {

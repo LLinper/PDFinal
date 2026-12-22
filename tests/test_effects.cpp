@@ -7,6 +7,7 @@
 // 出牌后进弃牌堆那一步要 DeckOps::DiscardCard，等它落地再补断言。
 
 #include "core/Core.h"
+#include <initializer_list>
 
 #include "TestHelpers.h"
 #include "TestRunner.h"
@@ -475,4 +476,96 @@ void Test_Preview_Unaffordable() {
     const core::SupportPreview available = affordable.PreviewSupport(0, 5, core::kNoActor, 0);
     CHECK(available.valid);
     CHECK(available.energy == 2);
+}
+
+// K2b：用实际 World 建局并出牌，包含初始遗物战意，不靠人工计算结果。
+void Test_Effect_K2bCards() {
+    using namespace core;
+    const int damage[] = {14,10,8,11};
+    const int shield[] = {6,4,0,6};
+    for (std::uint8_t c = 0; c < 4; ++c) {
+        BattleConfig cfg = tests::MakeConfig(1, 0, c);
+        cfg.enemyCount = 2;
+        cfg.enemyIds[1] = 1;
+        auto& player = cfg.players[0];
+        player.hp = 34;
+        player.relicCount = 1;
+        player.relics[0] = 0;
+        for (int j = 0; j < player.deckCount; ++j) player.deck[j] = 32 + c;
+        World w = World::Create(cfg, 123);
+        CHECK(w.IsValid());
+        if (!w.IsValid()) continue;
+        CHECK(w.State().actors[0].hand[0] == 32 + c);
+        const int beforeShield = w.State().actors[0].shield;
+        const int hp0 = w.State().actors[kEnemyActorBase].hp;
+        const int hp1 = w.State().actors[kEnemyActorBase + 1].hp;
+        const ActorId target = c == 2 ? kNoActor : kEnemyActorBase;
+        CHECK(w.Step(PlayCard(0, 0, target)).code == StepCode::Ok);
+        CHECK(w.State().actors[0].energy == 2);
+        CHECK(w.State().actors[0].shield == beforeShield + shield[c]);
+        CHECK(w.State().actors[0].hp == (c == 2 ? 39 : 34));
+        CHECK(w.State().actors[kEnemyActorBase].hp == hp0 - damage[c]);
+        CHECK(w.State().actors[kEnemyActorBase + 1].hp == hp1 - (c == 2 ? damage[c] : 0));
+        CHECK(w.State().actors[0].discardCount == 1);
+        CHECK(w.State().actors[0].discard[0] == 32 + c);
+        if (c == 2) {
+            // 恰好半血时晨曦仍伤害敌人，但治疗不触发。
+            cfg.players[0].hp = 35;
+            World half = World::Create(cfg, 123);
+            CHECK(half.IsValid());
+            CHECK(half.Step(PlayCard(0, 0, kNoActor)).code == StepCode::Ok);
+            CHECK(half.State().actors[0].hp == 35);
+            CHECK(half.State().actors[kEnemyActorBase].hp == hp0 - 8);
+            // 按现有终局规则，最后一个敌人被伤害击倒后，后续治疗停止。
+            cfg.players[0].hp = 34;
+            cfg.enemyIds[0] = 5;
+            cfg.enemyCount = 1;
+            World finish = tests::CraftWorld(cfg, 123, [](BattleState& state) {
+                state.actors[kEnemyActorBase].hp = 8;
+            });
+            CHECK(finish.Step(PlayCard(0, 0, kNoActor)).code == StepCode::Ok);
+            CHECK(finish.State().outcome == Outcome::Victory);
+            CHECK(finish.State().actors[0].hp == 34);
+        }
+    }
+}
+
+void Test_Effect_K2bRelics() {
+    using namespace core;
+    // 旧炉芯：只给持有者，低于半血才治疗；修女享受角色治疗加成。
+    for (std::uint8_t c : {std::uint8_t(0), std::uint8_t(2)}) {
+        for (int hp : {34,35}) {
+            BattleConfig cfg = tests::MakeConfig(2, 5, c);
+            cfg.players[0].hp = static_cast<std::int16_t>(hp);
+            cfg.players[1].hp = 20;
+            cfg.players[0].relics[0] = 4;
+            cfg.players[0].relicCount = 1;
+            World w = World::Create(cfg, 456);
+            CHECK(w.IsValid());
+            CHECK(w.Step(EndTurn(0)).code == StepCode::Ok);
+            CHECK(w.State().actors[0].hp == hp + (hp == 34 ? (c == 2 ? 3 : 1) : 0));
+            CHECK(w.State().actors[1].hp == 20);
+            CHECK(w.State().phase == Phase::PlayerAction);
+        }
+    }
+    // 荆棘环：持有者结束回合即给所有存活敌人上毒，敌方回合结算并衰减。
+    BattleConfig cfg = tests::MakeConfig(2, 5);
+    cfg.enemyCount = 2;
+    cfg.enemyIds[1] = 5;
+    cfg.players[0].relics[0] = 5;
+    cfg.players[0].relicCount = 1;
+    World w = World::Create(cfg, 789);
+    CHECK(w.IsValid());
+    CHECK(w.Step(EndTurn(0)).code == StepCode::Ok);
+    for (ActorId e : {kEnemyActorBase, static_cast<ActorId>(kEnemyActorBase + 1)}) {
+        CHECK(tests::Layers(w.State().actors[e], StatusId::Poison) == 1);
+        CHECK(w.State().actors[e].hp == 16);
+    }
+    CHECK(w.Step(EndTurn(1)).code == StepCode::Ok);
+    for (ActorId e : {kEnemyActorBase, static_cast<ActorId>(kEnemyActorBase + 1)}) {
+        CHECK(tests::Layers(w.State().actors[e], StatusId::Poison) == 0);
+        CHECK(w.State().actors[e].hp == 14);
+    }
+    CHECK(tests::Layers(w.State().actors[0], StatusId::Poison) == 0);
+    CHECK(tests::Layers(w.State().actors[1], StatusId::Poison) == 0);
 }

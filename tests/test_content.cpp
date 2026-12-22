@@ -10,8 +10,8 @@ void Test_Content_Validate() {
 }
 
 void Test_Content_Count() {
-    CHECK(kCardCount == 32);
-    CHECK(kRelicCount == 4);
+    CHECK(kCardCount == 36);
+    CHECK(kRelicCount == 6);
     CHECK(kCharacterCount == 4);
     CHECK(kIntentCount == 23);
     CHECK(kEnemyCount == 7);
@@ -25,16 +25,23 @@ void Test_Content_Pool() {
 
     for (int i = 0; i < kCharacterCount; ++i) {
         const auto& character = kCharacters[i];
-        CHECK(character.poolCount == 8);
+        CHECK(character.poolCount == 9);
         CHECK(character.starterCount == 10);
 
-        if (character.poolCount != 8 || character.starterCount != 10 ||
+        if (character.poolCount != 9 || character.starterCount != 10 ||
             character.poolCount > kMaxPoolCards ||
             character.starterCount > kMaxStarterCards) {
             continue;
         }
 
+        for (int j = 0; j < 8; ++j) CHECK(character.pool[j] == i * 8 + j);
+        CHECK(character.pool[8] == 32 + i);
+        const CardId starters[4][10] = {
+            {0,0,0,0,0,1,1,1,3,6}, {8,8,8,8,9,10,11,11,12,14},
+            {16,16,16,17,18,18,19,19,20,22}, {24,24,24,25,25,26,26,26,26,29}
+        };
         for (int j = 0; j < character.starterCount; ++j) {
+            CHECK(character.starterDeck[j] == starters[i][j]);
             bool found = false;
             for (int k = 0; k < character.poolCount; ++k) {
                 if (character.starterDeck[j] == character.pool[k]) {
@@ -111,4 +118,38 @@ void Test_Content_Enemies() {
         CHECK(intent.effects[0].amount == amounts[i]);
         CHECK(intent.effects[0].pct == 0);
     }
+}
+
+void Test_Content_K2b() {
+    CHECK(kCardCount == 36 && kRelicCount == 6);
+    if (kCardCount != 36 || kRelicCount != 6) return;
+    const char* names[] = {"破阵斩", "寒星", "晨曦", "反攻"};
+    const int pct[] = {125,60,75,150};
+    const int supportPct[] = {75,0,0,100};
+    const int supportAmount[] = {0,4,3,0};
+    const DamageKind supportKinds[] = {DamageKind::Phys,DamageKind::None,DamageKind::None,DamageKind::Phys};
+    for (int i = 0; i < 4; ++i) {
+        const auto& c = kCards[32 + i];
+        CHECK(c.id == 32 + i);
+        CHECK(std::strcmp(c.name, names[i]) == 0);
+        CHECK(c.cost == 1 && c.effectCount == 2 && c.lifestealPct == 0);
+        CHECK(c.effects[0].verb == EffectVerb::Damage);
+        CHECK(c.effects[0].target == (i == 2 ? TargetKind::AllEnemies : TargetKind::SingleEnemy));
+        CHECK(c.effects[0].kind == (i == 1 || i == 2 ? DamageKind::Magic : DamageKind::Phys));
+        CHECK(c.effects[0].pct == pct[i] && c.effects[0].amount == 0);
+        CHECK(c.effects[1].verb == (i == 2 ? EffectVerb::Heal : EffectVerb::Shield));
+        CHECK(c.effects[1].target == TargetKind::Self);
+        CHECK(c.effects[1].kind == supportKinds[i]);
+        CHECK(c.effects[1].pct == supportPct[i] && c.effects[1].amount == supportAmount[i]);
+    }
+    CHECK(kRelics[0].obtain == RelicObtain::Initial);
+    for (int i = 1; i < 6; ++i) CHECK(kRelics[i].obtain == RelicObtain::Treasure);
+    CHECK(kRelics[4].id == 4 && std::strcmp(kRelics[4].name, "旧炉芯") == 0);
+    CHECK(kRelics[4].timing == RelicTiming::TurnEnd);
+    CHECK(kRelics[4].effect.verb == EffectVerb::Heal && kRelics[4].effect.target == TargetKind::Self);
+    CHECK(kRelics[4].effect.amount == 1 && kRelics[4].effect.pct == 0);
+    CHECK(kRelics[5].id == 5 && std::strcmp(kRelics[5].name, "荆棘环") == 0);
+    CHECK(kRelics[5].timing == RelicTiming::TurnEnd);
+    CHECK(kRelics[5].effect.verb == EffectVerb::Poison && kRelics[5].effect.target == TargetKind::AllEnemies);
+    CHECK(kRelics[5].effect.amount == 1 && kRelics[5].effect.status == StatusId::Poison);
 }

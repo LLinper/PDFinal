@@ -3,3 +3,5 @@
 "R01","铁誓","BattleStart","Treasure","Shield","Self","None","5","首回合全队清盾之后，只给持有者","双人各带一份 = 各 +5，不叠加成 +10"
 "R02","连击","CardPlayed","Treasure","Shield","Self","None","1","每打出一张攻击牌，只给出牌的人","「攻击牌」= 有任意一条 Damage 效果，不设布尔字段"
 "R03","余烬","TurnEnd","Treasure","Damage","AllEnemies","Phys","3","每个玩家各自结算一次","双人一回合共 6 点；打全体敌人"
+"R04","旧炉芯","TurnEnd","Treasure","Heal","Self","None","1","持有者回合结束，HP低于50%","基础治疗1；修女加成后3"
+"R05","荆棘环","TurnEnd","Treasure","Poison","AllEnemies","None","1","持有者回合结束","每个存活敌人1层中毒；由现有敌方回合结算"
