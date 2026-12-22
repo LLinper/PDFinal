@@ -13,7 +13,7 @@ BattleConfig Config() {
     // 保留原烟测至少进入第二轮的跨回合网络同步验收。
     auto config = tests::MakeConfig(2, 6);
     for (auto& player : config.players) {
-        for (RelicId relic = 0; relic < kRelicCount; ++relic) {
+        for (RelicId relic = 0; relic < kRelicCount && player.relicCount < kMaxRelics; ++relic) {
             player.relics[player.relicCount++] = relic;
         }
     }
