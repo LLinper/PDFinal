@@ -16,20 +16,13 @@ enum class NodeKind : std::uint8_t {
     Battle   = 0,  // 普通战斗
     Boss     = 1,  // 首领战
     Treasure = 2,  // 宝箱：不打架，进节点直接三选一遗物
+    Rest     = 3,  // 营火：不打架，进节点回复 maxHp/7，节点随即完成
 };
 
 // 奖励种类：战后选牌 / 宝箱选遗物（docs/01 §6.3）
 enum class RewardKind : std::uint8_t {
     Card  = 0,
     Relic = 1,
-};
-
-struct MapNode {
-    std::uint8_t kind = 0;      // NodeKind
-    std::uint8_t layer = 0;     // 0～2
-    std::uint8_t next[2]{kNoNode, kNoNode};  // 后继节点下标，kNoNode 表示没有
-    std::uint8_t nextCount = 0;
-    bool         cleared = false;
 };
 
 struct RewardChoice {
@@ -40,6 +33,40 @@ struct RewardChoice {
     bool         pending = false;  // true = 正在等玩家选一个
 };
 
+// 一场遭遇的敌人配置。群敌人的每个成员可以重复（例如两个同种虚弱敌人）。
+struct EncounterDef {
+    std::uint8_t  enemyCount = 0;  // 有效值 1～kMaxEncounterEnemies
+    std::uint16_t enemyIds[kMaxEncounterEnemies]{};
+};
+
+struct MapNode {
+    std::uint8_t kind = 0;      // NodeKind
+    std::uint8_t layer = 0;     // 仅表现层用；v0.2 的图最大到 8
+    std::uint8_t next[2]{kNoNode, kNoNode};  // 后继节点下标，kNoNode 表示没有
+    std::uint8_t nextCount = 0;
+    EncounterDef encounter{};   // 当前遭遇；非战斗节点为空
+    bool         cleared = false;
+};
+
+// 章节定义的节点。只读模板；运行中的 cleared 不放在这里。
+struct NodeDef {
+    std::uint8_t kind = 0;      // NodeKind
+    std::uint8_t layer = 0;     // 仅表现层用
+    std::uint8_t next[2]{kNoNode, kNoNode};
+    std::uint8_t nextCount = 0;
+    EncounterDef encounter{};
+};
+
+// 一章的只读蓝图。地图数据由 A 写（定义在 core/src/Adventure.cpp）。
+struct ChapterDef {
+    std::uint8_t  id = 0;
+    const char*   name = "";
+    std::uint8_t  nodeCount = 0;
+    std::uint8_t  entryCount = 0;
+    std::uint8_t  entries[kMaxChapterEntries]{};
+    NodeDef        nodes[kMaxMapNodes]{};
+};
+
 struct RunStats {
     std::uint16_t battlesWon = 0;
     std::uint16_t roundsPlayed = 0;
@@ -47,6 +74,7 @@ struct RunStats {
 
 struct RunState {
     std::uint8_t characterId = 0;
+    std::uint8_t chapterId = 0;  // 本轮 v0.2 只有一章：0
 
     // 跨战斗继承：血量（不自动回血）、牌组、遗物、统计
     std::int16_t hp = 0;
@@ -77,6 +105,20 @@ struct RunSnapshot {
 
 static_assert(std::is_trivially_copyable_v<RunState>, "RunState 必须能整块拷贝");
 static_assert(std::is_trivially_copyable_v<RunSnapshot>, "RunSnapshot 必须能整块拷贝");
+
+// 营火回复 / 团队胜利后倒下返场共用的 1/7 规则：
+// max(1, floor(maxHp / 7))，maxHp<=0 时返回 0。当前角色 maxHp=70 → 10。
+inline std::int16_t OneSeventhRecovery(const std::int16_t maxHp) {
+    if (maxHp <= 0) return 0;
+    const std::int16_t seventh = static_cast<std::int16_t>(maxHp / 7);
+    return seventh > 0 ? seventh : 1;
+}
+
+// 章节蓝图（定义在 core/src/Adventure.cpp）。ValidateChapter 返回 nullptr 表示合法，
+// 否则返回静态错误说明；它只查蓝图本身，不依赖某个存档里的进度。
+extern const ChapterDef kChapters[];
+extern const std::uint8_t kChapterCount;
+const char* ValidateChapter(const ChapterDef& chapter);
 
 // ---------------------------------------------------------------------------
 // Adventure —— 单机一章的入口

@@ -53,7 +53,7 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 | `core/` | 规则层静态库：`include/core/` 公共头 + `src/` 实现 | 已实现：战斗、牌堆、内容表、冒险、快照 |
 | `game/` | cocos2d-x 表现层：`Classes/` + `Resources/` | 已实现：单机章节、练习战斗、联机界面；含 11 张美术与中文字体 |
 | `net/` | 局域网联机：协议帧 / 字段、LAN 会话、双人战斗会话 | 已实现，2 人主机权威 |
-| `tests/` | 控制台测试程序 + `run_lan_smoke.ps1` | 13 个 `test_*.cpp`；两配置 111 条用例全通过 |
+| `tests/` | 控制台测试程序 + `run_lan_smoke.ps1` | 13 个 `test_*.cpp`；两配置 114 条用例全通过（K1） |
 | `proj.win32/` | VS 解决方案和 4 个工程 | `core`、`net`、`tests`、`game` 都在 `PDFinal.sln` 中 |
 | `docs/` | 接口契约、规则定稿、内容表、核对过的架构图 | 已定稿，入口见 [docs/README.md](docs/README.md) |
 | `ai-logs/` | 人机对话 → 落地改动的可追溯记录 | 35 篇日志 + 索引 |
@@ -101,7 +101,7 @@ $LASTEXITCODE
 $LASTEXITCODE
 ```
 
-两配置的期望输出都是 `111 run, 0 placeholders, 3765 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
+两配置的期望输出都是 `114 run, 0 placeholders, 4146 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
 
 ### 5. 启动游戏、场景冒烟和 LAN 冒烟
 
@@ -144,7 +144,7 @@ LAN 自动冒烟在已经构建的 `tests.exe` 上跑，不需要打开游戏窗
 | `game/Classes/BattleView.cpp` | `CreateChapterBattle` / `CreateBattleView` | 战斗呈现、输入、事件动画和日志；不自算规则 |
 | `game/Classes/Scenes.cpp` | `CreateMainMenu`、`VerifySceneRoutes` | 主菜单路由与 `--scene-smoke` 驱动 |
 | `net/LanSession.cpp`、`net/BattleSession.cpp` | `LanSession`、`BattleSession` | 握手/准备、主机权威结算、快照下发、拒绝与断线 |
-| `tests/main.cpp` | `cases[]` | 111 条用例清单；按名字即可找对应测试文件 |
+| `tests/main.cpp` | `cases[]` | 114 条用例清单；按名字即可找对应测试文件 |
 
 规格的权威来源是 `docs/01`（接口）和 `docs/02`（规则）；`core/include/core/` 是公共头，`Adventure` 与 `World` 都已实现，不再是空桩。修改签名、字段或错误码必须先改契约再改实现和用例。
 
