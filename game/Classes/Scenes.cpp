@@ -240,7 +240,7 @@ void VerifySceneRoutes(void* target, bool& completed) {
             step = Step::Battle;
             return;
         case Step::Lobby:
-            if (name != "牌组冒险") break;
+            if (name != "牌组冒险" || !VerifyBattleControls()) break;
             press(Key::KEY_S);
             press(Key::KEY_ENTER);
             step = Step::Back;
