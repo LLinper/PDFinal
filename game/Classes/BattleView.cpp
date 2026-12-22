@@ -435,7 +435,7 @@ private:
     void Render() {
         hud_->removeAllChildren();
         const auto mode = session_ && session_->Chapter()
-            ? "联调 " + to_string(session_->Chapter()->node+1) + "/7"
+            ? "冒险 " + to_string(session_->Chapter()->node+1) + "/7"
             : session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
         Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
               18, {108,577}, gold);

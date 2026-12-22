@@ -46,7 +46,7 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         item->setPosition(at);
         menu->addChild(item);
     };
-    Caption(*layer,"七节点联调   /   第 " + to_string(state.node+1) + " / 7 站",{480,546},23);
+    Caption(*layer,"双人冒险   /   第 " + to_string(state.node+1) + " / 7 站",{480,546},23);
     button("exit",state.stage == Stage::Final ? "返回菜单" : "退出房间",{875,555},134,
            [requestExit](Ref*) { requestExit(); });
     const auto node = state.node;
@@ -72,7 +72,7 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         const bool chest = node == 2;
         if (offer.count != core::kMaxRewardChoices ||
             offer.kind != (chest ? core::RewardKind::Relic : core::RewardKind::Card)) return nullptr;
-        Caption(*layer,"1 / 2 / 3 选择     S 跳过     联调使用固定候选",{480,51},17);
+        Caption(*layer,"1 / 2 / 3 选择     S 跳过     双方独立选择",{480,51},17);
         Caption(*layer,chest ? "选择一件遗物" : "选择一张卡牌",{480,464},32);
         for (std::uint8_t i=0; i<offer.count; ++i) {
             if (chest ? offer.relics[i] >= core::kRelicCount : offer.cards[i] >= core::kCardCount)

@@ -49,7 +49,7 @@ private:
     ChapterState state_;
 };
 
-// Integration preview only. Replace with the core provider for the release room.
-bool PreviewOffers(LanChapter& room);
+// Host only. Commit both offers and the resulting RNG state together.
+bool DealChapterRewards(LanChapter& room);
 
 }  // namespace net

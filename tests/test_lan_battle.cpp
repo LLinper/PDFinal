@@ -131,7 +131,7 @@ int RunLanChapter(bool hosting, const char* address, std::uint16_t port, int dro
             for (RelicId id=0; id<kRelicCount; ++id)
                 if (kRelics[id].obtain == RelicObtain::Initial) p.relics[p.relicCount++] = id;
         }
-        error = session.ListenChapter(port,cfg,5,PreviewOffers,true);
+        error = session.ListenChapter(port,cfg,5,DealChapterRewards,true);
         if (error == LanError::None) {
             std::printf("listening=%u\n",unsigned(session.LocalPort()));
             std::fflush(stdout);

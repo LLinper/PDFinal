@@ -40,40 +40,50 @@ void Test_Lan_Chapter() {
             CHECK(first.hp == kCharacters[0].maxHp);
         } else {
             CHECK(state.stage == Stage::Deal);
-            std::array<RewardChoice,2> offers{};
-            for (int i=0; i<2; ++i) {
-                auto& offer = offers[i];
-                offer.pending = true;
-                if (node == 2) {
-                    offer.kind = RewardKind::Relic;
-                    for (RelicId id=0; id<kRelicCount && offer.count<3; ++id)
-                        if (kRelics[id].obtain == RelicObtain::Treasure) offer.relics[offer.count++] = id;
-                } else {
-                    offer.count = 3;
-                    std::copy_n(kCharacters[i].pool,3,offer.cards);
-                }
-            }
-            auto bad = offers;
+            const auto before = state.rngState;
+            const auto draw = node == 2 ? DrawRelicReward : DrawCardReward;
+            const auto a = draw(first, before);
+            const auto b = draw(second, a.nextRng);
+            CHECK(a.code == RunCode::Ok && b.code == RunCode::Ok);
+            std::array<RewardChoice,2> bad{a.choice,b.choice};
             bad[1].count = 2;
             CHECK(!room.Deal(bad, 0));
-            CHECK(state.stage == Stage::Deal);
-            CHECK(room.Deal(offers, 42));
-            CHECK(state.rngState == 42);
+            CHECK(state.stage == Stage::Deal && state.rngState == before);
+            CHECK(DealChapterRewards(room));
+            CHECK(state.stage == Stage::Reward);
+            CHECK(!DealChapterRewards(room));
+            CHECK(state.rngState == b.nextRng);
+            for (int i=0; i<2; ++i) {
+                const auto& offer = state.members[i].offer;
+                const auto& expected = i == 0 ? a.choice : b.choice;
+                CHECK(offer.pending && offer.count == kMaxRewardChoices);
+                CHECK(offer.kind == expected.kind);
+                for (int j=0; j<kMaxRewardChoices; ++j) {
+                    if (node == 2) CHECK(offer.relics[j] == expected.relics[j]);
+                    else CHECK(offer.cards[j] == expected.cards[j]);
+                }
+            }
             CHECK(!room.Apply(2,{node,ChapterAction::Skip}));
             CHECK(!room.Apply(0,{node,ChapterAction::Choose,3}));
             CHECK(room.Apply(0,{node,ChapterAction::Choose,1}));
             CHECK(!room.Apply(0,{node,ChapterAction::Skip}));
             CHECK(!room.Apply(0,{node,ChapterAction::Ready}));
+            CHECK(state.rngState == b.nextRng);
             CHECK(room.Apply(1,{node,ChapterAction::Skip}));
             CHECK(state.members[1].pick == Pick::Skipped);
+            CHECK(state.rngState == b.nextRng);
+            if (node == 2) CHECK(first.relicCount && first.relics[first.relicCount-1] == a.choice.relics[1]);
+            else CHECK(first.deck[first.deckCount-1] == a.choice.cards[1]);
             if (node == 4) CHECK(second.hp == OneSeventhRecovery(kCharacters[1].maxHp));
         }
         CHECK(state.stage == Stage::Ready);
+        const auto readyRng = state.rngState;
         CHECK(room.Apply(1,{node,ChapterAction::Ready}));
         CHECK(!room.Apply(1,{node,ChapterAction::Ready}));
         CHECK(state.node == node);
         CHECK(room.Apply(0,{node,ChapterAction::Ready}));
         CHECK(!room.Apply(0,{node,ChapterAction::Ready}));
+        CHECK(state.rngState == readyRng);
     }
     CHECK(state.stage == Stage::Final);
     CHECK(state.outcome == Outcome::Victory);
@@ -95,9 +105,31 @@ void Test_Lan_Chapter() {
         won.outcome = Outcome::Victory;
         won.actors[kEnemyActorBase].hp = 0;
         CHECK(capped->Complete(won));
-        CHECK(capped->Deal({},won.rngState));
+        CHECK(DealChapterRewards(*capped));
+        CHECK(capped->State().rngState == won.rngState);
+        CHECK(capped->State().members[1].pick == Pick::Skipped);
         CHECK(capped->State().stage == Stage::Ready);
         CHECK(capped->State().members[0].pick == Pick::Skipped);
+    }
+
+    // A full host deck must leave the first draw for the guest.
+    full.players[1] = tests::MakeConfig(2).players[1];
+    auto mixed = LanChapter::Start(full,9);
+    CHECK(mixed.has_value());
+    if (mixed) {
+        auto won = World::Create(full,9).State();
+        won.outcome = Outcome::Victory;
+        won.actors[kEnemyActorBase].hp = 0;
+        CHECK(mixed->Complete(won));
+        const auto guest = DrawCardReward(full.players[1],won.rngState);
+        CHECK(DealChapterRewards(*mixed));
+        const auto& rewards = mixed->State();
+        CHECK(rewards.stage == Stage::Reward);
+        CHECK(rewards.members[0].pick == Pick::Skipped);
+        CHECK(rewards.members[1].offer.pending);
+        CHECK(rewards.rngState == guest.nextRng);
+        for (int j=0; j<kMaxRewardChoices; ++j)
+            CHECK(rewards.members[1].offer.cards[j] == guest.choice.cards[j]);
     }
 
     auto loss = LanChapter::Start(tests::MakeConfig(2), 6);

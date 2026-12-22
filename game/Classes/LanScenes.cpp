@@ -119,7 +119,7 @@ LobbyResult Connect(bool host, const std::string& address, std::uint16_t port,
     auto session = std::make_unique<net::BattleSession>();
     net::LanError error;
     if (!host) error = session->Join(address.c_str(), port);
-    else if (chapter) error = session->ListenChapter(port,MakeBattle(),20261213u,net::PreviewOffers);
+    else if (chapter) error = session->ListenChapter(port,MakeBattle(),20261213u,net::DealChapterRewards);
     else error = session->Listen(port, MakeBattle(), 20261213u);
     if (host && error == net::LanError::None) {
         do {
@@ -167,7 +167,7 @@ public:
         auto* menu = Actions(*this);
         Action(*menu, "建房并准备", {330, 236}, [this](Ref*) { Begin(true); });
         Action(*menu, "加入并准备", {630, 236}, [this](Ref*) { Begin(false); });
-        Action(*menu, "七节点联调建房（固定奖励）", {480, 126}, [this](Ref*) { Begin(true,true); });
+        Action(*menu, "创建七节点冒险房间", {480, 126}, [this](Ref*) { Begin(true,true); });
         Action(*menu, "返回主菜单", {480, 68}, [this](Ref*) { Leave(); });
         Keyboard(*this, [this](Key key) {
             if (key == Key::KEY_ESCAPE || key == Key::KEY_G) {

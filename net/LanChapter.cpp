@@ -161,30 +161,16 @@ void LanChapter::Advance() {
     } else state_.stage = state_.node == 2 ? Stage::Deal : Stage::Battle;
 }
 
-bool PreviewOffers(LanChapter& room) {
-    // Deliberately deterministic fixtures: do not imitate or advance the core RNG.
+bool DealChapterRewards(LanChapter& room) {
     const auto& state = room.State();
-    std::array<core::RewardChoice,2> offers{};
-    for (int i=0; i<2; ++i) {
-        const auto& player = state.members[i].setup;
-        auto& offer = offers[i];
-        if (state.node == 2) {
-            offer.kind = core::RewardKind::Relic;
-            for (core::RelicId id=0; id<core::kRelicCount && offer.count<core::kMaxRewardChoices; ++id) {
-                if (core::kRelics[id].obtain == core::RelicObtain::Treasure &&
-                    std::find(player.relics,player.relics+player.relicCount,id) == player.relics+player.relicCount)
-                    offer.relics[offer.count++] = id;
-            }
-        } else {
-            if (player.deckCount >= core::kMaxDeck) continue;
-            const auto& hero = core::kCharacters[player.characterId];
-            if (hero.poolCount < core::kMaxRewardChoices) return false;
-            offer.count = core::kMaxRewardChoices;
-            std::copy_n(hero.pool,offer.count,offer.cards);
-        }
-        offer.pending = true;
-    }
-    return room.Deal(offers,state.rngState);
+    if (state.stage != Stage::Deal) return false;
+
+    // Member also stores UI progress. Only the two setups form the core input.
+    const core::PlayerSetup players[]{state.members[0].setup, state.members[1].setup};
+    const auto kind = state.node == 2 ? core::RewardKind::Relic : core::RewardKind::Card;
+    const auto batch = core::DrawTeamRewards(kind, players, 2, state.rngState);
+    if (batch.code != core::RunCode::Ok) return false;
+    return room.Deal({batch.offers[0], batch.offers[1]}, batch.nextRng);
 }
 
 }  // namespace net
