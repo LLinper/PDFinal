@@ -33,7 +33,7 @@ std::string EffectText(const core::EffectDef& effect) {
     switch (effect.verb) {
     case core::EffectVerb::Damage: return target + " · 基础伤害\n" + value;
     case core::EffectVerb::Shield: return target + " · 获得护盾\n" + value;
-    case core::EffectVerb::Heal: return target + " 回复 " + value + "生命";
+    case core::EffectVerb::Heal: return target + " · 低于半血时\n基础回复 " + value + "生命";
     case core::EffectVerb::Draw: return target + " 抽 " + amount + " 张牌";
     case core::EffectVerb::Energy: return target + " 获得 " + value + "能量";
     case core::EffectVerb::Poison: return target + " 中毒 " + amount + " 层";
