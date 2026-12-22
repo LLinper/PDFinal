@@ -1,0 +1,1 @@
+Arena Xiaowei Regular is a modified copy of ZCOOL XiaoWei Regular under SIL OFL 1.1. PDFinal corrected the counter winding and restored the missing inner counter of U+56DE. The original copyright and license are in zw-OFL.txt.
