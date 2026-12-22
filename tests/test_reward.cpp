@@ -130,8 +130,13 @@ void Test_Reward_RelicProvider() {
          {EffectVerb::Shield, TargetKind::Self, DamageKind::None, 1, 0},
          "候选二"},
     };
+    PlayerSetup shortPlayer{};
+    shortPlayer.characterId = 0;
+    shortPlayer.hp = kCharacters[0].maxHp;
+    shortPlayer.relicCount = 1;
+    shortPlayer.relics[0] = 0;
     const RewardDraw shortPool = DrawRelicRewardWithTable(
-        shortRelics, 3, MakeRewardPlayer(0, 10), 50u);
+        shortRelics, 3, shortPlayer, 50u);
     CHECK(shortPool.code == RunCode::InternalError);
     CHECK(EmptyOffer(shortPool.choice));
     CHECK(shortPool.nextRng == 50u);
