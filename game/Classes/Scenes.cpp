@@ -8,6 +8,7 @@
 #include "BattleView.h"
 #include "ChapterFlow.h"
 #include "RewardPopup.h"
+#include "LanStageHud.h"
 #include "CharacterSelectScene.h"
 
 namespace game {
@@ -255,8 +256,8 @@ void VerifySceneRoutes(void* target, bool& completed) {
             return;
         case Step::Lobby:
             if (name != "牌组冒险" || !VerifyBattleControls() || !VerifyLanLoadout() ||
-                !VerifyTreasurePopup(*scene)) break;
-            CCLOG("scene-smoke initial relics and treasure popup OK");
+                !VerifyTreasurePopup(*scene) || !VerifyLanStageHud()) break;
+            CCLOG("scene-smoke initial relics, treasure popup and LAN HUD OK");
             press(Key::KEY_S);
             press(Key::KEY_ENTER);
             step = Step::Back;
