@@ -23,4 +23,10 @@ RewardDraw DrawRelicRewardWithTable(const RelicDef* relics,
                                     const PlayerSetup& player,
                                     std::uint32_t rngState);
 
+// 与公开 DrawCardReward 同一套校验/随机语义，但显式传入角色定义。
+// 只供测试固定职业卡池，避免奖励随机断言的期望值绑定正式内容表的池大小。
+RewardDraw DrawCardRewardWithCharacter(const PlayerSetup& player,
+                                       const CharacterDef& character,
+                                       std::uint32_t rngState);
+
 }  // namespace core

@@ -47,21 +47,47 @@ bool EmptyOffer(const RewardChoice& offer) {
 void Test_Reward_CardProvider() {
     PlayerSetup player = MakeRewardPlayer(0, 10);
 
-    // 与 K1 卡牌奖励的既有随机口径对齐：种子 1、战士完整 8 张职业池。
+    // 公开入口使用正式角色表；断言通用候选不变量，池大小随 K2 扩容仍成立。
     const RewardDraw draw = DrawCardReward(player, 1u);
     CHECK(draw.code == RunCode::Ok);
     CHECK(draw.choice.kind == RewardKind::Card);
     CHECK(draw.choice.pending);
     CHECK(draw.choice.count == kMaxRewardChoices);
-    CHECK(draw.nextRng == 0x25B2331Au);
-    CHECK(draw.choice.cards[0] == kCharacters[0].pool[2]);
-    CHECK(draw.choice.cards[1] == kCharacters[0].pool[4]);
-    CHECK(draw.choice.cards[2] == kCharacters[0].pool[5]);
+    CHECK(draw.nextRng != 1u);
+    const CharacterDef& character = kCharacters[0];
+    for (std::uint8_t i = 0; i < draw.choice.count; ++i) {
+        const CardId card = draw.choice.cards[i];
+        CHECK(card < kCardCount);
+        bool inPool = false;
+        for (std::uint8_t j = 0; j < character.poolCount; ++j) {
+            if (character.pool[j] == card) inPool = true;
+        }
+        CHECK(inPool);
+        for (std::uint8_t j = 0; j < i; ++j) {
+            CHECK(draw.choice.cards[j] != card);
+        }
+    }
 
     const RewardDraw repeat = DrawCardReward(player, 1u);
     CHECK(repeat.code == RunCode::Ok);
     CHECK(repeat.nextRng == draw.nextRng);
     CHECK(SameOffer(repeat.choice, draw.choice));
+
+    // 用显式传入的 8 张职业池验证固定种子下的洗牌结果，不依赖正式池大小。
+    CharacterDef fixedPool{};
+    CHECK(kCharacters[0].poolCount >= 8);
+    fixedPool.poolCount = 8;
+    for (std::uint8_t i = 0; i < fixedPool.poolCount; ++i) {
+        fixedPool.pool[i] = kCharacters[0].pool[i];
+    }
+    const RewardDraw fixed = DrawCardRewardWithCharacter(player, fixedPool, 1u);
+    CHECK(fixed.code == RunCode::Ok);
+    CHECK(fixed.choice.pending);
+    CHECK(fixed.choice.count == kMaxRewardChoices);
+    CHECK(fixed.nextRng == 0x25B2331Au);
+    CHECK(fixed.choice.cards[0] == fixedPool.pool[2]);
+    CHECK(fixed.choice.cards[1] == fixedPool.pool[4]);
+    CHECK(fixed.choice.cards[2] == fixedPool.pool[5]);
 
     // 39 张还会发三选一；40 张自动跳过，且不碰随机态。
     player.deckCount = kMaxDeck - 1;

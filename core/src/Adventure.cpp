@@ -98,14 +98,25 @@ RewardChoice DrawTreasureReward(const RelicDef* relics,
 
 RewardDraw DrawCardReward(const PlayerSetup& player,
                           const std::uint32_t rngState) {
-    RewardDraw result{};
-    result.nextRng = rngState;
-    if (player.characterId >= kCharacterCount ||
-        player.deckCount > kMaxDeck) {
+    if (player.characterId >= kCharacterCount) {
+        RewardDraw result{};
+        result.nextRng = rngState;
         result.code = RunCode::InternalError;
         return result;
     }
+    return DrawCardRewardWithCharacter(
+        player, kCharacters[player.characterId], rngState);
+}
 
+RewardDraw DrawCardRewardWithCharacter(const PlayerSetup& player,
+                                       const CharacterDef& character,
+                                       const std::uint32_t rngState) {
+    RewardDraw result{};
+    result.nextRng = rngState;
+    if (player.deckCount > kMaxDeck) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
     RewardChoice choice{};
     choice.kind = RewardKind::Card;
 
@@ -115,7 +126,6 @@ RewardDraw DrawCardReward(const PlayerSetup& player,
         return result;
     }
 
-    const CharacterDef& character = kCharacters[player.characterId];
     if (character.poolCount < kMaxRewardChoices ||
         character.poolCount > kMaxPoolCards) {
         result.code = RunCode::InternalError;
