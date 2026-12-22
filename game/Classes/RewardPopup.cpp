@@ -86,23 +86,7 @@ public:
             cards_[i] = LayerColor::create({39, 48, 62, 255}, 204, 238);
             cards_[i]->setPosition(bounds_[i].origin);
             addChild(cards_[i]);
-            if (reward.kind == core::RewardKind::Card) {
-                const auto& card = core::kCards[reward.cards[i]];
-                Text(*this, card.name, 25, {x, center.y + 95});
-                Text(*this, std::to_string(card.cost) + " 能量", 18, {x, center.y + 53});
-                for (std::uint8_t j = 0; j < card.effectCount; ++j) {
-                    Text(*this, EffectText(card.effects[j]), 15, {x, center.y + 15 - j * 44.0f});
-                }
-                if (card.lifestealPct > 0) {
-                    Text(*this, "自身回复实际扣血量的" + std::to_string(card.lifestealPct) + "%", 15,
-                         {x, center.y - 73});
-                }
-            } else {
-                const auto& relic = core::kRelics[reward.relics[i]];
-                Text(*this, relic.name, 25, {x, center.y + 95});
-                Text(*this, TimingText(relic.timing), 18, {x, center.y + 53});
-                Text(*this, EffectText(relic.effect), 16, {x, center.y + 6});
-            }
+            DrawRewardDetails(*this,reward,i,x,center.y);
         }
         Focus(0);
         return true;
@@ -182,6 +166,27 @@ private:
     bool picked_ = false;
 };
 }  // namespace
+
+void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
+                       std::uint8_t i, float x, float y) {
+    if (reward.kind == core::RewardKind::Card) {
+        const auto& card = core::kCards[reward.cards[i]];
+        Text(parent, card.name, 25, {x, y + 95});
+        Text(parent, std::to_string(card.cost) + " 能量", 18, {x, y + 53});
+        for (std::uint8_t j = 0; j < card.effectCount; ++j) {
+            Text(parent, EffectText(card.effects[j]), 15, {x, y + 15 - j * 44.0f});
+        }
+        if (card.lifestealPct > 0) {
+            Text(parent, "自身回复实际扣血量的" + std::to_string(card.lifestealPct) + "%", 15,
+                 {x, y - 73});
+        }
+    } else {
+        const auto& relic = core::kRelics[reward.relics[i]];
+        Text(parent, relic.name, 25, {x, y + 95});
+        Text(parent, TimingText(relic.timing), 18, {x, y + 53});
+        Text(parent, EffectText(relic.effect), 16, {x, y + 6});
+    }
+}
 
 cocos2d::Node* CreateRewardPopup(const core::RewardChoice& reward,
                                  const std::function<void(std::uint8_t)>& onPick) {

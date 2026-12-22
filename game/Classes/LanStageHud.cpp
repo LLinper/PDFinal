@@ -1,5 +1,9 @@
 #include "LanStageHud.h"
 #include "DemoArt.h"
+#include "BattleView.h"
+#include "Scenes.h"
+#include "RewardPopup.h"
+#include <utility>
 
 #include <string>
 
@@ -35,11 +39,14 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         auto* label = Label::createWithTTF(text,font,20);
         label->setTextColor(Color4B(art::kFocus));
         auto* item = MenuItemLabel::create(label,callback);
+        item->setContentSize({width,50});
+        label->setPosition(width/2,25);
+        label->setAnchorPoint({0.5f,0.5f});
         item->setName(id);
         item->setPosition(at);
         menu->addChild(item);
     };
-    Caption(*layer,"第 " + to_string(state.node+1) + " / 7 站",{480,546},23);
+    Caption(*layer,"七节点联调   /   第 " + to_string(state.node+1) + " / 7 站",{480,546},23);
     button("exit",state.stage == Stage::Final ? "返回菜单" : "退出房间",{875,555},134,
            [requestExit](Ref*) { requestExit(); });
     const auto node = state.node;
@@ -52,7 +59,7 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         Caption(*layer,node == 5 ? "营火休整完成" : "本节点完成",{480,421},32);
         Caption(*layer,"当前生命  " + to_string(self.setup.hp),{480,355},21);
         if (!self.ready) {
-            button("ready","进入下一关",{480,243},236,[submit,node](Ref*) { submit({node,ChapterAction::Ready}); });
+            button("ready","进入下一关  Enter",{480,243},236,[submit,node](Ref*) { submit({node,ChapterAction::Ready}); });
             if (state.members[1-me].ready) Caption(*layer,"队友已准备",{480,175},18);
         } else Caption(*layer,"等待队友准备",{480,243},23);
     } else if (state.stage == Stage::Deal) {
@@ -65,17 +72,142 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         const bool chest = node == 2;
         if (offer.count != core::kMaxRewardChoices ||
             offer.kind != (chest ? core::RewardKind::Relic : core::RewardKind::Card)) return nullptr;
-        Caption(*layer,chest ? "选择一件遗物" : "选择一张卡牌",{480,430},32);
+        Caption(*layer,"1 / 2 / 3 选择     S 跳过     联调使用固定候选",{480,51},17);
+        Caption(*layer,chest ? "选择一件遗物" : "选择一张卡牌",{480,464},32);
         for (std::uint8_t i=0; i<offer.count; ++i) {
             if (chest ? offer.relics[i] >= core::kRelicCount : offer.cards[i] >= core::kCardCount)
                 return nullptr;
-            const auto name = chest ? core::kRelics[offer.relics[i]].name : core::kCards[offer.cards[i]].name;
-            button("pick"+to_string(i),name,{230.f+250*i,310},212,
+            const float x = 230.f+250*i;
+            art::Panel(*layer,{x,313},{235,212},{39,48,62,255});
+            DrawRewardDetails(*layer,offer,i,x,305);
+            button("pick"+to_string(i),"选择  "+to_string(i+1),{x,177},212,
                    [submit,node,i](Ref*) { submit({node,ChapterAction::Choose,i}); });
         }
-        button("skip","跳过奖励",{480,179},182,[submit,node](Ref*) { submit({node,ChapterAction::Skip}); });
+        button("skip","跳过奖励  S",{480,108},182,[submit,node](Ref*) { submit({node,ChapterAction::Skip}); });
     }
     return layer;
+}
+
+namespace {
+using Key = EventKeyboard::KeyCode;
+
+// Keep ownership of the same connection between battles. Stage UI callbacks
+// only enqueue input; replace nodes on the following tick, outside Menu dispatch.
+class StageScene final : public Scene {
+public:
+    explicit StageScene(std::unique_ptr<BattleSession> session) : session_(std::move(session)) {}
+    bool init() override {
+        if (!Scene::init() || !session_ || !session_->Chapter()) return false;
+        setName("联机过场");
+        auto* keys = EventListenerKeyboard::create();
+        keys->onKeyPressed = [this](Key key, Event*) {
+            if (closing_) return;
+            if (key == Key::KEY_G || key == Key::KEY_ESCAPE) { ToggleExit(); return; }
+            const auto& state = *session_->Chapter();
+            if (key == Key::KEY_ENTER && (confirm_ || state.stage == Stage::Final)) { Leave(); return; }
+            if (confirm_) return;
+            if (key == Key::KEY_ENTER) Queue({state.node,ChapterAction::Ready});
+            if (key == Key::KEY_S) Queue({state.node,ChapterAction::Skip});
+            for (std::uint8_t i=0; i<3; ++i)
+                if (static_cast<int>(key) == static_cast<int>(Key::KEY_1)+i)
+                    Queue({state.node,ChapterAction::Choose,i});
+        };
+        getEventDispatcher()->addEventListenerWithSceneGraphPriority(keys,this);
+        schedule([this](float) { Tick(); },0.03f,"lan-stage");
+        return true;
+    }
+
+private:
+    void Queue(ChapterInput input) {
+        if (!closing_ && !confirm_ && !queued_ && !session_->Pending()) queued_ = input;
+    }
+    void Leave(const char* reason = nullptr) {
+        if (closing_) return;
+        closing_ = true;
+        Director::getInstance()->replaceScene(CreateMainMenu(reason));
+    }
+    void ToggleExit() {
+        if (closing_) return;
+        if (session_->Chapter()->stage == Stage::Final) { Leave(); return; }
+        confirm_ = !confirm_;
+        queued_.reset();
+        dirty_ = true;
+    }
+    void Refresh() {
+        removeAllChildren();
+        dirty_ = false;
+        const auto& state = *session_->Chapter();
+        if (confirm_) {
+            Caption(*this,"退出会中止本轮并断开队友",{480,365},25);
+            auto* menu = Menu::create();
+            menu->setPosition(Vec2::ZERO);
+            addChild(menu);
+            for (bool quit : {false,true}) {
+                auto* label = Label::createWithTTF(quit ? "确认退出  Enter" : "继续  Esc",font,22);
+                auto* button = MenuItemLabel::create(label,[this,quit](Ref*) {
+                    if (quit) Leave("已退出房间"); else ToggleExit();
+                });
+                button->setPosition(quit ? 597.f : 353.f,255);
+                menu->addChild(button);
+            }
+            return;
+        }
+        if (state.stage == Stage::Battle) {
+            // Guest can finish playing the last animation before the new frame arrives.
+            Caption(*this,"等待主机结算    Esc 退出",{480,300},22);
+            return;
+        }
+        auto* layer = CreateLanStageHud(state,session_->LocalActor(),
+            [this](ChapterInput input) { Queue(input); },[this] { ToggleExit(); });
+        if (!layer) { Leave("联机阶段数据异常"); return; }
+        addChild(layer);
+        if (session_->Pending()) Caption(*layer,"等待主机确认",{480,501},18);
+    }
+    void Tick() {
+        if (closing_) return;
+        if (queued_) {
+            const auto error = session_->Choose(*queued_);
+            queued_.reset();
+            if (error != LanError::None && error != LanError::Rejected) {
+                Leave(LanErrorText(error));
+                return;
+            }
+            dirty_ = true;
+        }
+        const auto& state = *session_->Chapter();
+        if (state.stage == Stage::Battle && session_->World().State().outcome == core::Outcome::Ongoing) {
+            // If both players became ready during an exit prompt, carry the
+            // prompt into battle so socket polling and disconnects keep working.
+            closing_ = true;
+            auto* battle = CreateBattleView(std::move(session_),confirm_);
+            Director::getInstance()->replaceScene(battle ? battle : CreateMainMenu("无法打开下一场战斗"));
+            return;
+        }
+        if (state.stage != Stage::Final) {
+            const auto revision = session_->Revision();
+            auto tick = session_->Poll(LanClock::now()+std::chrono::milliseconds(1));
+            if (tick.error != LanError::None) { Leave(LanErrorText(tick.error)); return; }
+            if (revision != session_->Revision()) {
+                dirty_ = true;
+                if (session_->Chapter()->stage == Stage::Final) confirm_ = false;
+            }
+        }
+        if (dirty_) Refresh();
+    }
+
+    std::unique_ptr<BattleSession> session_;
+    std::optional<ChapterInput> queued_;
+    bool closing_ = false;
+    bool confirm_ = false;
+    bool dirty_ = true;
+};
+}  // namespace
+
+Scene* CreateLanStageScene(std::unique_ptr<BattleSession> session) {
+    auto* scene = new StageScene(std::move(session));
+    if (!scene->init()) { delete scene; return nullptr; }
+    scene->autorelease();
+    return scene;
 }
 
 bool VerifyLanStageHud() {

@@ -14,6 +14,7 @@
 #include <cocos2d.h>
 
 #include "BattleLog.h"
+#include "LanStageHud.h"
 #include "DemoArt.h"
 #include "RelicBar.h"
 #include "Scenes.h"
@@ -152,8 +153,8 @@ class BattleView final : public Scene {
 public:
     explicit BattleView(core::World world, BattleFinished onFinish = {}, std::function<void()> onLeave = {})
         : practice_(std::move(world)), onFinish_(std::move(onFinish)), onLeave_(std::move(onLeave)) {}
-    explicit BattleView(std::unique_ptr<net::BattleSession> session)
-        : session_(std::move(session)) {}
+    explicit BattleView(std::unique_ptr<net::BattleSession> session, bool confirmExit)
+        : session_(std::move(session)), panel_(confirmExit ? Panel::Exit : Panel::None) {}
 
     bool init() override {
         if (!Scene::init() || !World().IsValid() || State().enemyCount > 3) return false;
@@ -223,6 +224,7 @@ public:
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
         schedule([this](float dt) { Tick(dt); }, 0.03f, "battle");
         Render();
+        if (panel_ == Panel::Exit) RenderPanel();
         return true;
     }
 
@@ -432,7 +434,9 @@ private:
 
     void Render() {
         hud_->removeAllChildren();
-        const auto mode = session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
+        const auto mode = session_ && session_->Chapter()
+            ? "联调 " + to_string(session_->Chapter()->node+1) + "/7"
+            : session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
         Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
               18, {108,577}, gold);
         Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {577,577});
@@ -846,6 +850,11 @@ private:
             onFinish_(State());
             return;
         }
+        if (session_ && session_->Chapter()) {
+            auto* stage = CreateLanStageScene(std::move(session_));
+            Director::getInstance()->replaceScene(stage ? stage : CreateMainMenu("无法打开联机阶段"));
+            return;
+        }
         auto* scene = Scene::create();
         scene->setName(session_ ? "联机结算" : "单机结算");
         art::Backdrop(*scene, art::kResult);
@@ -962,8 +971,8 @@ Scene* CreateChapterBattle(core::World world, BattleFinished onFinish, std::func
     return Open(new BattleView(std::move(world), std::move(onFinish), std::move(onLeave)));
 }
 
-Scene* CreateBattleView(std::unique_ptr<net::BattleSession> session) {
-    return session ? Open(new BattleView(std::move(session))) : nullptr;
+Scene* CreateBattleView(std::unique_ptr<net::BattleSession> session, bool confirmExit) {
+    return session ? Open(new BattleView(std::move(session),confirmExit)) : nullptr;
 }
 
 }  // namespace game

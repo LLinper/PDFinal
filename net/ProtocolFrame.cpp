@@ -21,8 +21,10 @@ static_assert(kMaxFramePayload <= std::numeric_limits<std::uint16_t>::max());
 constexpr auto kProtocolVersion = static_cast<std::uint8_t>(core::kSnapshotVersion);
 
 bool IsMessageType(std::uint8_t value) {
-    return value >= static_cast<std::uint8_t>(MessageType::Hello) &&
-           value <= static_cast<std::uint8_t>(MessageType::Response);
+    return value == static_cast<std::uint8_t>(MessageType::ChapterRequest) ||
+           value == static_cast<std::uint8_t>(MessageType::ChapterSync) ||
+           (value >= static_cast<std::uint8_t>(MessageType::Hello) &&
+            value <= static_cast<std::uint8_t>(MessageType::Response));
 }
 
 void WriteLittleEndian(std::uint8_t* bytes, std::size_t width, std::uint32_t value) {

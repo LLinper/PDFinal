@@ -18,6 +18,8 @@ enum class MessageType : std::uint8_t {
     BattleStart,
     Request,
     Response,
+    ChapterRequest = 16,
+    ChapterSync,
 };
 
 struct Frame {

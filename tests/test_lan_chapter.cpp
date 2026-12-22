@@ -1,5 +1,5 @@
 #include "TestHelpers.h"
-#include "LanChapter.h"
+#include "ProtocolMessage.h"
 
 #include <algorithm>
 
@@ -108,4 +108,66 @@ void Test_Lan_Chapter() {
     CHECK(loss->Complete(result));
     CHECK(loss->State().stage == Stage::Final);
     CHECK(loss->State().members[0].setup.hp == 0);
+}
+
+void Test_Lan_ChapterWire() {
+    using namespace net;
+    const auto request = EncodeMessage(7,ChapterRequest{{2,ChapterAction::Choose,1}});
+    CHECK(request.has_value());
+    if (!request) return;
+    CHECK(request->payload == std::vector<std::uint8_t>({2,0,1}));
+    CHECK(!EncodeMessage(0,ChapterRequest{{6,ChapterAction::Ready}}));
+    CHECK(!EncodeMessage(0,ChapterRequest{{0,ChapterAction::Skip,1}}));
+    auto invalid = *request;
+    invalid.payload[1] = 255;
+    CHECK(DecodeMessage(invalid).error == PayloadError::InvalidField);
+    invalid = *request;
+    invalid.payload[2] = 3;
+    CHECK(DecodeMessage(invalid).error == PayloadError::InvalidField);
+
+    auto cfg = tests::MakeConfig(2);
+    auto start = LanChapter::Start(cfg,7);
+    CHECK(start.has_value());
+    if (!start) return;
+    ChapterSync opening{0,start->State(),core::World::Create(cfg,7).Save()};
+    auto packet = EncodeMessage(0,opening);
+    CHECK(packet.has_value());
+    if (!packet) return;
+    CHECK(DecodeMessage(*packet).message.has_value());
+    opening.battle->checksum ^= 1;
+    CHECK(!EncodeMessage(0,opening));
+
+    ChapterSync sync{1,start->State(),std::nullopt};
+    sync.state.stage = Stage::Reward;
+    for (auto& m : sync.state.members) {
+        m.offer.pending = true;
+        m.offer.count = 3;
+        std::copy_n(core::kCharacters[m.setup.characterId].pool,3,m.offer.cards);
+    }
+    auto frame = EncodeMessage(1,sync);
+    CHECK(frame.has_value());
+    if (!frame) return;
+    auto decoded = DecodeMessage(*frame);
+    CHECK(decoded.message.has_value());
+    if (!decoded.message) return;
+    const auto& copy = std::get<ChapterSync>(*decoded.message);
+    CHECK(copy.state.members[0].offer.count == 0);
+    CHECK(copy.state.members[0].setup.deckCount == 0);
+    CHECK(copy.state.members[1].offer.cards[1] == sync.state.members[1].offer.cards[1]);
+    sync.state.members[0].offer.cards[1] = 99;
+    sync.state.rngState = 123;
+    auto hidden = EncodeMessage(1,sync);
+    CHECK(hidden && hidden->payload == frame->payload);
+    for (std::size_t i=0; i<frame->payload.size(); ++i) {
+        auto shorter = *frame;
+        shorter.payload.resize(i);
+        CHECK(!DecodeMessage(shorter).message);
+    }
+    frame->payload.push_back(0);
+    CHECK(DecodeMessage(*frame).error == PayloadError::TrailingBytes);
+    auto& guest = sync.state.members[1];
+    guest.offer.cards[1] = guest.offer.cards[0];
+    CHECK(!EncodeMessage(0,sync));
+    sync.state.stage = Stage::Deal;
+    CHECK(!EncodeMessage(0,sync));
 }

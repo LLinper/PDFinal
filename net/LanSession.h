@@ -47,9 +47,11 @@ private:
 
 // StartHost uses an already listening peer and an initial two-player world.
 LanError StartHost(LanPeer& peer, const core::World& world);
-LanError StartConnectedHost(LanPeer& peer, const core::World& world);
+LanError StartConnectedHost(LanPeer& peer, const core::World& world,
+                            const ChapterState* chapter = nullptr);
 LanError JoinHost(LanPeer& peer, const char* address, std::uint16_t port,
-                  core::ActorId& actor, std::uint32_t& stateVersion, core::World& world);
+                  core::ActorId& actor, std::uint32_t& stateVersion, core::World& world,
+                  std::optional<ChapterState>* chapter = nullptr);
 
 // One tracker per live connection. Recreate it when a new battle starts.
 class HostRequests {

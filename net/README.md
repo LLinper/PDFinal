@@ -20,7 +20,7 @@
 客机：Join(ip, 端口) → Hello → 收 HelloAck → 发 Ready → 收 BattleStart
 
 战斗中：客机 Request → 主机 Step → Response
-结束：最后一条 Response 带 outcome → 双方回主菜单 → 会话结束
+单场结束：最后一条 Response 带 outcome → 双方回主菜单 → 会话结束
 ```
 
 联机**只打一场**：不进地图、没有三选一、不继承任何东西。
@@ -96,7 +96,18 @@
 - [x] 主机侧：分配 actor、记录请求号、重发上次响应
 - [x] 客机侧：请求号自增、按状态版本过滤响应
 - [x] 同机两进程完成握手与开局快照同步
-- [ ] 创建 / 加入 / 准备 / 打完一场 的流程
+- [x] 创建 / 加入 / 准备 / 打完一场 的流程
 - [ ] 双机实测记录（时间、系统、防火墙设置、现象）
 
 流程见 [02](../docs/02_设计定稿_规则与实现方案.md) §3.6。
+
+## 七节点联调模式
+
+主机在大厅选“七节点联调建房（固定奖励）”，客机仍用“加入并准备”。双方需使用支持章节消息的版本。普通建房仍是原来的单场模式。主机使用当前 K1 蓝图的敌人编号，PreviewOffers 只用于联调，不消耗 RNG，不用于正式随机奖励。
+
+- Ready 之后，七节点主机发 ChapterSync（类型 17，revision 从 0 开始），单场主机照旧发 BattleStart。章节战斗内仍使用 Request / Response。
+- ChapterRequest（16）只含节点号、动作和选项下标，各 1 字节。玩家身份由连接确定。主机只在允许的阶段接受一次操作。
+- ChapterSync 传 revision、节点、累计回合、阶段、结果、双方角色/生命/选择/准备标志。奖励阶段只追加客机自己尚未选择的候选。开战附带校验后的完整战斗快照，重建双方请求计数器。章节持久牌组、主机候选和章节 RNG 不单独发送。
+- 终局前断线双方退出本轮，最终结算停止轮询。按 1、2、3 选奖励，S 跳过，Enter 准备，G 或 Esc 打开退出确认。
+
+从仓库根目录运行 `./tests/run_lan_smoke.ps1 -Configuration Debug -Scenario Chapter`。还可选 ChapterLoss、RewardDrop、ReadyDrop、Handshake、Battle 或 Disconnect。Chapter 使用低费测试牌组和本机 TCP，比较 17 个阶段的节点、战斗快照校验值、双方生命与累计回合。难度与两台真机需另验。

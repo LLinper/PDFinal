@@ -6,12 +6,12 @@
 
 namespace net {
 
-enum class Stage { Battle, Deal, Reward, Ready, Final };
-enum class Pick { Pending, Chosen, Skipped };
-enum class ChapterAction { Choose, Skip, Ready };
+enum class Stage : std::uint8_t { Battle, Deal, Reward, Ready, Final };
+enum class Pick : std::uint8_t { Pending, Chosen, Skipped };
+enum class ChapterAction : std::uint8_t { Choose, Skip, Ready };
 struct ChapterInput {
-    std::uint8_t node;
-    ChapterAction action;
+    std::uint8_t node = 0;
+    ChapterAction action = ChapterAction::Choose;
     std::uint8_t index = 0;
 };
 
@@ -48,5 +48,8 @@ private:
     void Advance();
     ChapterState state_;
 };
+
+// Integration preview only. Replace with the core provider for the release room.
+bool PreviewOffers(LanChapter& room);
 
 }  // namespace net

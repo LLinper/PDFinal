@@ -115,10 +115,12 @@ struct LobbyResult {
 };
 
 LobbyResult Connect(bool host, const std::string& address, std::uint16_t port,
-                    const std::atomic<bool>& cancelled) {
+                    const std::atomic<bool>& cancelled, bool chapter) {
     auto session = std::make_unique<net::BattleSession>();
-    auto error = host ? session->Listen(port, MakeBattle(), 20261213u)
-                      : session->Join(address.c_str(), port);
+    net::LanError error;
+    if (!host) error = session->Join(address.c_str(), port);
+    else if (chapter) error = session->ListenChapter(port,MakeBattle(),20261213u,net::PreviewOffers);
+    else error = session->Listen(port, MakeBattle(), 20261213u);
     if (host && error == net::LanError::None) {
         do {
             if (cancelled) {
@@ -165,7 +167,8 @@ public:
         auto* menu = Actions(*this);
         Action(*menu, "建房并准备", {330, 236}, [this](Ref*) { Begin(true); });
         Action(*menu, "加入并准备", {630, 236}, [this](Ref*) { Begin(false); });
-        Action(*menu, "返回主菜单", {480, 82}, [this](Ref*) { Leave(); });
+        Action(*menu, "七节点联调建房（固定奖励）", {480, 126}, [this](Ref*) { Begin(true,true); });
+        Action(*menu, "返回主菜单", {480, 68}, [this](Ref*) { Leave(); });
         Keyboard(*this, [this](Key key) {
             if (key == Key::KEY_ESCAPE || key == Key::KEY_G) {
                 Leave();
@@ -176,7 +179,7 @@ public:
     }
 
 private:
-    void Begin(bool host) {
+    void Begin(bool host, bool chapter = false) {
         if (work_.valid() || *cancelled_) {
             return;
         }
@@ -192,10 +195,10 @@ private:
         std::promise<LobbyResult> result;
         work_ = result.get_future();
         try {
-            std::thread([host, port, address = std::string(ip_->getText()), stopped = cancelled_,
+            std::thread([host, chapter, port, address = std::string(ip_->getText()), stopped = cancelled_,
                          result = std::move(result)]() mutable {
                 try {
-                    result.set_value(Connect(host, address, port, *stopped));
+                    result.set_value(Connect(host, address, port, *stopped, chapter));
                 } catch (...) {
                     result.set_value({nullptr, net::LanError::SocketError});
                 }

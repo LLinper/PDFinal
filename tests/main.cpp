@@ -84,6 +84,7 @@ void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
 void Test_Lan_GuestMatchesHost();
 void Test_Lan_Chapter();
+void Test_Lan_ChapterWire();
 void Test_Adventure_MakeBattleConfig();
 void Test_Adventure_EnterNode();
 void Test_Adventure_BattleVictory();
@@ -207,6 +208,7 @@ int main(int argc, char** argv) {
         {"snapshot.dead-hand", Test_Snapshot_RejectsDeadHand},
         {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
+        {"lan:chapter-wire", Test_Lan_ChapterWire},
         {"lan:chapter", Test_Lan_Chapter},
         {"lan:guest-replays", Test_Lan_GuestMatchesHost},
         {"adventure:make-battle-config", Test_Adventure_MakeBattleConfig},
