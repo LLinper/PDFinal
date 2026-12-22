@@ -741,14 +741,25 @@ static bool ValidateRunState(const RunState& state) {
         return false;
     }
 
-    // 11. 宝箱与已领取遗物数量（K1 阶段仍然是必领一个，S1 再加跳过）
-    std::uint8_t expectedRelicCount =
+    // 11. 宝箱与遗物数量：S1 起每个宝箱可领取一件或跳过，所以非初始遗物数
+    // 只受已清宝箱数约束，不再是“清一个必须拿一个”的等式；但多出的遗物
+    // 必须都是宝箱来源，不能凭空获得成品遗物。
+    for (std::uint8_t i = 0; i < state.relicCount; ++i) {
+        if (kRelics[state.relics[i]].obtain != RelicObtain::Initial &&
+            kRelics[state.relics[i]].obtain != RelicObtain::Treasure) {
+            return false;
+        }
+    }
+    std::uint8_t maxRelicCount =
         static_cast<std::uint8_t>(initialRelicCount + treasuresCleared);
     if (state.reward.pending && state.reward.kind == RewardKind::Relic) {
         if (treasuresCleared == 0) return false;
-        --expectedRelicCount;
+        --maxRelicCount;
     }
-    if (state.relicCount != expectedRelicCount) return false;
+    if (state.relicCount < initialRelicCount ||
+        state.relicCount > maxRelicCount) {
+        return false;
+    }
     if (state.currentNode != kNoNode) {
         const MapNode& current = state.nodes[state.currentNode];
         const bool instantNode =
@@ -1213,6 +1224,36 @@ RunResult Adventure::ChooseReward(std::uint8_t index) {
     // 清除已经领取的奖励
     state_.reward = RewardChoice{};
 
+    return {RunCode::Ok};
+}
+
+RunResult Adventure::SkipReward() {
+    if (!valid_) {
+        return {RunCode::InternalError};
+    }
+    if (state_.outcome != RunOutcome::Ongoing) {
+        return {RunCode::RunOver};
+    }
+    if (!state_.reward.pending) {
+        return {RunCode::NotPending};
+    }
+    if (state_.reward.count != kMaxRewardChoices) {
+        return {RunCode::InternalError};
+    }
+    if (state_.reward.kind == RewardKind::Card) {
+        if (state_.deckCount >= kMaxDeck) {
+            return {RunCode::InternalError};
+        }
+    } else if (state_.reward.kind == RewardKind::Relic) {
+        if (state_.relicCount >= kMaxRelics) {
+            return {RunCode::InternalError};
+        }
+    } else {
+        return {RunCode::InternalError};
+    }
+
+    // 跳过是正式选择：不追加卡牌或遗物，也不改运行中的随机状态。
+    state_.reward = RewardChoice{};
     return {RunCode::Ok};
 }
 
