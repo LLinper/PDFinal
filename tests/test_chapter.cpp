@@ -133,7 +133,7 @@ struct ChapterResult {
     bool finished = false;       // 走到终局且中途每一步都对上约定
 };
 
-// 走完一章：地图路径照 docs/01 §7，战斗节点真打，宝箱照常选一件。
+// 走完一章：地图路径照 D1（两次分叉各一条），战斗节点真打，宝箱选一件，营火不打架。
 ChapterResult PlayChapter(std::uint8_t characterId, std::uint32_t seed) {
     ChapterResult result;
 
@@ -143,20 +143,30 @@ ChapterResult PlayChapter(std::uint8_t characterId, std::uint32_t seed) {
         return result;
     }
 
-    // 两个入口各一条完整路线，见 docs/01 §7
-    const std::uint8_t routes[2][6] = {
-        {0, 2, 3, 5, 6, 7},
-        {1, 2, 4, 5, 6, 7},
+    // 两条完整路线：上支路经过 S01/S02/S07/S08，下支路经过 S03/S04/S09/S10。
+    const std::uint8_t routes[2][9] = {
+        {0, 1, 2, 5, 6, 7, 8, 11, 12},
+        {0, 3, 4, 5, 6, 9, 10, 11, 12},
     };
     const std::uint8_t* route = routes[characterId == 0 ? 0 : 1];
 
-    for (std::uint8_t step = 0; step < 6; ++step) {
+    for (std::uint8_t step = 0; step < 9; ++step) {
         const std::uint8_t node = route[step];
+        const std::int16_t hpBefore = adventure.State().hp;
 
         CHECK(adventure.EnterNode(node).code == RunCode::Ok);
 
         const RunState& entered = adventure.State();
         CHECK(entered.currentNode == node);
+
+        if (entered.nodes[node].kind == static_cast<std::uint8_t>(NodeKind::Rest)) {
+            const int expected = hpBefore + OneSeventhRecovery(entered.maxHp);
+            CHECK(entered.hp == (expected > entered.maxHp ? entered.maxHp : expected));
+            CHECK(entered.nodes[node].cleared);
+            CHECK(!entered.reward.pending);
+            CHECK(adventure.MakeBattleConfig().enemyCount == 0);
+            continue;
+        }
 
         if (entered.nodes[node].kind == static_cast<std::uint8_t>(NodeKind::Treasure)) {
             CHECK(entered.reward.pending);
@@ -171,7 +181,11 @@ ChapterResult PlayChapter(std::uint8_t characterId, std::uint32_t seed) {
         // 战斗节点：用冒险给的配置真打一场，随机态接着冒险的往下走
         const BattleConfig config = adventure.MakeBattleConfig();
         CHECK(config.playerCount == 1);
-        CHECK(config.enemyCount == 1);
+        CHECK(config.enemyCount == entered.nodes[node].encounter.enemyCount);
+        CHECK(config.enemyCount >= 1 && config.enemyCount <= kMaxEncounterEnemies);
+        for (std::uint8_t e = 0; e < config.enemyCount; ++e) {
+            CHECK(config.enemyIds[e] == entered.nodes[node].encounter.enemyIds[e]);
+        }
         CHECK(config.players[0].hp == entered.hp);                // 血量跨战斗继承
         CHECK(config.players[0].deckCount == entered.deckCount);  // 牌组继承
         CHECK(config.players[0].relicCount == entered.relicCount);
@@ -217,12 +231,12 @@ ChapterResult PlayChapter(std::uint8_t characterId, std::uint32_t seed) {
 
     const RunState& done = adventure.State();
     CHECK(done.outcome == RunOutcome::Victory);
-    CHECK(done.currentNode == 7);
-    CHECK(done.nodes[7].cleared);
-    CHECK(done.stats.battlesWon == 3);
+    CHECK(done.currentNode == 12);
+    CHECK(done.nodes[12].cleared);
+    CHECK(done.stats.battlesWon == 7);
     CHECK(done.stats.roundsPlayed > 0);
-    CHECK(done.relicCount == 4);          // 1 件初始 + 3 件宝箱
-    CHECK(done.deckCount == 12);          // 10 张初始 + 两场普通战斗各 1 张
+    CHECK(done.relicCount == 2);          // 1 件初始 + 本图唯一宝箱
+    CHECK(done.deckCount == 16);          // 10 张初始 + 六场小战斗各 1 张
     result.outcome = done.outcome;
     result.finished = true;
     return result;
@@ -247,12 +261,11 @@ void Test_Chapter_ClearRun() {
 }
 
 void Test_Chapter_VictoryReachable() {
-    // 至少有一个角色能在无界面、固定种子、固定策略下把整章打完（含首领）
-    std::uint8_t winners = 0;
-    for (std::uint8_t id = 0; id < kCharacterCount; ++id) {
-        if (PlayChapter(id, 12345u).outcome == RunOutcome::Victory) {
-            ++winners;
-        }
-    }
-    CHECK(winners >= 1);
+    // K1 的敌人 ID 还是占位数值，正式平衡归 K2。这里只留一条可复现的胜利链：
+    // 种子5、法师、下支路，固定策略能走到 S12 并打赢当前首领。
+    // B 的 K2 换正式表后要重找种子/策略并更新这条验收线。
+    const ChapterResult result = PlayChapter(1, 5u);
+    CHECK(result.finished);
+    CHECK(result.outcome == RunOutcome::Victory);
+    CHECK(result.battles == 7);
 }

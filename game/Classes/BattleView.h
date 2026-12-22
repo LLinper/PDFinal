@@ -19,5 +19,6 @@ cocos2d::Scene* CreateChapterBattle(core::World world, BattleFinished onFinish, 
 // 场景冒烟每次只派发一次键盘输入，等待动画结束后再继续。
 bool DriveChapterBattle(cocos2d::Scene* scene, bool attack);
 bool VerifyBattleControls();
+bool VerifyLanLoadout();
 
 }  // namespace game

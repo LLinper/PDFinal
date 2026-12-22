@@ -7,6 +7,232 @@
 #include "Rng.h"
 
 namespace core {
+
+// ---------------------------------------------------------------------------
+// 章节蓝图（v0.2：只保留这一张图）
+//
+// K1 先把拓扑、节点类型和群敌数量落成数据；敌人 ID 是占位：当前内容表
+// 只有普通敌0/普通敌1/首领三行，B 的 K2 会把 A–D、虚弱B、小Boss 换成
+// 正式 EnemyDef 并改这里的 enemyIds。节点编号是 D1 的 S00～S12。
+// ---------------------------------------------------------------------------
+const ChapterDef kChapters[] = {
+    {
+        0, "山道", 13, 1, {0},
+        {
+            // kind/layer/next[2]/nextCount/encounter
+            {0, 0, {1, 3}, 2, {1, {0}}},             // S00 普通敌0：山贼（A）
+            {0, 1, {2, kNoNode}, 1, {1, {0}}},        // S01 普通敌1-1：重甲兵（C）
+            {0, 2, {5, kNoNode}, 1, {2, {0, 0}}},     // S02 群敌1-2：术士（虚弱）×2
+            {0, 1, {4, kNoNode}, 1, {1, {0}}},        // S03 普通敌2-1：术士（B）
+            {0, 2, {5, kNoNode}, 1, {1, {0}}},        // S04 普通敌2-2：重甲兵（C）
+            {0, 3, {6, kNoNode}, 1, {1, {0}}},        // S05 小BOSS：仍按 Battle 发牌
+            {2, 4, {7, 9}, 2, {}},                    // S06 宝箱
+            {0, 5, {8, kNoNode}, 1, {1, {0}}},        // S07 普通敌1-3：山贼（A）
+            {0, 6, {11, kNoNode}, 1, {3, {0, 0, 0}}}, // S08 群敌1-4：甲虫（D）×3
+            {0, 5, {10, kNoNode}, 1, {3, {0, 0, 0}}}, // S09 群敌2-3：甲虫（D）×3
+            {0, 6, {11, kNoNode}, 1, {1, {0}}},       // S10 普通敌2-4：山贼（A）
+            {3, 7, {12, kNoNode}, 1, {}},              // S11 营火
+            {1, 8, {kNoNode, kNoNode}, 0, {1, {2}}},   // S12 首领（保留当前首领=2）
+        }
+    }
+};
+const std::uint8_t kChapterCount =
+    static_cast<std::uint8_t>(std::size(kChapters));
+static_assert(kChapterCount >= 1 && kChapterCount <= 255);
+
+bool IsCombatKind(const std::uint8_t kind) {
+    return kind == static_cast<std::uint8_t>(NodeKind::Battle) ||
+           kind == static_cast<std::uint8_t>(NodeKind::Boss);
+}
+
+RewardChoice DrawTreasureReward(const RelicDef* relics,
+                                std::uint16_t relicCount,
+                                const RelicId* owned,
+                                std::uint8_t ownedCount,
+                                std::uint32_t& rngState) {
+    RewardChoice reward{};
+    reward.kind = RewardKind::Relic;
+    if (relics == nullptr || owned == nullptr ||
+        relicCount > kMaxRelicDefs) {
+        return reward;
+    }
+
+    // 先筛出全部合法候选，再洗牌；不按遗物 ID 截断，后加入的内容也有机会出现。
+    RelicId candidates[kMaxRelicDefs]{};
+    std::uint8_t candidateCount = 0;
+    for (std::uint16_t i = 0; i < relicCount; ++i) {
+        const RelicDef& relic = relics[i];
+        if (relic.obtain != RelicObtain::Treasure) continue;
+
+        bool excluded = false;
+        for (std::uint8_t j = 0; j < ownedCount && j < kMaxRelics; ++j) {
+            if (owned[j] == relic.id) {
+                excluded = true;
+                break;
+            }
+        }
+        for (std::uint8_t j = 0; j < candidateCount && !excluded; ++j) {
+            if (candidates[j] == relic.id) excluded = true;
+        }
+        if (!excluded) candidates[candidateCount++] = relic.id;
+    }
+
+    Rng rng{rngState};
+    for (std::uint8_t i = candidateCount; i > 1; --i) {
+        const std::uint8_t j =
+            static_cast<std::uint8_t>(rng.Range(i));
+        const RelicId temp = candidates[i - 1];
+        candidates[i - 1] = candidates[j];
+        candidates[j] = temp;
+    }
+    rngState = rng.state;
+
+    for (std::uint8_t i = 0;
+         i < candidateCount && i < kMaxRewardChoices;
+         ++i) {
+        reward.relics[reward.count++] = candidates[i];
+    }
+    reward.pending = reward.count > 0;
+    return reward;
+}
+
+const char* ValidateChapter(const ChapterDef& chapter) {
+    if (chapter.id >= kChapterCount) return "Invalid chapter id.";
+    if (chapter.nodeCount == 0 || chapter.nodeCount > kMaxMapNodes) {
+        return "Invalid chapter node count.";
+    }
+    if (chapter.name == nullptr || chapter.name[0] == '\0') {
+        return "Chapter needs a name.";
+    }
+    if (chapter.entryCount == 0 || chapter.entryCount > kMaxChapterEntries) {
+        return "Invalid chapter entry count.";
+    }
+
+    bool isEntry[kMaxMapNodes]{};
+    for (std::uint8_t i = 0; i < chapter.entryCount; ++i) {
+        const std::uint8_t entry = chapter.entries[i];
+        if (entry >= chapter.nodeCount || isEntry[entry]) {
+            return "Invalid or duplicate chapter entry.";
+        }
+        isEntry[entry] = true;
+    }
+
+    std::uint8_t bossCount = 0;
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        const NodeDef& node = chapter.nodes[i];
+        if (node.kind > static_cast<std::uint8_t>(NodeKind::Rest)) {
+            return "Invalid node kind.";
+        }
+        if (node.nextCount > 2) {
+            return "A node has more than two successors.";
+        }
+        for (std::uint8_t j = 0; j < node.nextCount; ++j) {
+            if (node.next[j] >= chapter.nodeCount || node.next[j] == i) {
+                return "Invalid node successor.";
+            }
+            for (std::uint8_t k = 0; k < j; ++k) {
+                if (node.next[k] == node.next[j]) {
+                    return "Duplicate node successor.";
+                }
+            }
+        }
+        const bool combat = IsCombatKind(node.kind);
+        if (combat) {
+            if (node.encounter.enemyCount == 0 ||
+                node.encounter.enemyCount > kMaxEncounterEnemies) {
+                return "Invalid encounter enemy count.";
+            }
+            for (std::uint8_t j = 0; j < node.encounter.enemyCount; ++j) {
+                if (node.encounter.enemyIds[j] >= kEnemyCount) {
+                    return "Encounter references an unknown enemy.";
+                }
+            }
+        } else if (node.encounter.enemyCount != 0) {
+            return "Non-combat node must not have an encounter.";
+        }
+        if (node.kind == static_cast<std::uint8_t>(NodeKind::Boss)) {
+            if (node.nextCount != 0) return "Boss node must be terminal.";
+            ++bossCount;
+        } else if (node.nextCount == 0) {
+            return "Only the boss node may be terminal.";
+        }
+    }
+    if (bossCount != 1) return "Chapter needs exactly one boss.";
+
+    // Kahn 拓扑排序：有向环必须拒绝，即使环上节点还有另一条路能到 Boss。
+    std::uint8_t indegree[kMaxMapNodes]{};
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        for (std::uint8_t j = 0; j < chapter.nodes[i].nextCount; ++j) {
+            ++indegree[chapter.nodes[i].next[j]];
+        }
+    }
+    std::uint8_t topo[kMaxMapNodes]{};
+    std::uint8_t topoCount = 0;
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        if (indegree[i] == 0) topo[topoCount++] = i;
+    }
+    for (std::uint8_t head = 0; head < topoCount; ++head) {
+        const NodeDef& node = chapter.nodes[topo[head]];
+        for (std::uint8_t j = 0; j < node.nextCount; ++j) {
+            if (--indegree[node.next[j]] == 0) {
+                topo[topoCount++] = node.next[j];
+            }
+        }
+    }
+    if (topoCount != chapter.nodeCount) return "Chapter graph has a cycle.";
+
+    // 从入口出发检查可达性。非 Boss 必有后继、只有 Boss 是终点；
+    // 之后所有节点都能到达 Boss，因此环上节点会被“不能到 Boss”一起拒掉。
+    bool reached[kMaxMapNodes]{};
+    std::uint8_t queue[kMaxMapNodes]{};
+    std::uint8_t head = 0;
+    std::uint8_t tail = 0;
+    for (std::uint8_t i = 0; i < chapter.entryCount; ++i) {
+        reached[chapter.entries[i]] = true;
+        queue[tail++] = chapter.entries[i];
+    }
+    while (head < tail) {
+        const NodeDef& node = chapter.nodes[queue[head++]];
+        for (std::uint8_t j = 0; j < node.nextCount; ++j) {
+            const std::uint8_t next = node.next[j];
+            if (!reached[next]) {
+                reached[next] = true;
+                queue[tail++] = next;
+            }
+        }
+    }
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        if (!reached[i]) return "Chapter has an unreachable node.";
+    }
+
+    bool canReachBoss[kMaxMapNodes]{};
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        if (chapter.nodes[i].kind ==
+            static_cast<std::uint8_t>(NodeKind::Boss)) {
+            canReachBoss[i] = true;
+        }
+    }
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+            if (canReachBoss[i]) continue;
+            const NodeDef& node = chapter.nodes[i];
+            for (std::uint8_t j = 0; j < node.nextCount; ++j) {
+                if (canReachBoss[node.next[j]]) {
+                    canReachBoss[i] = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        if (!canReachBoss[i]) return "A node cannot reach the boss.";
+    }
+    return nullptr;
+}
+
 namespace {
 
 // FNV-1a：按照固定字节顺序折叠一个整数
@@ -26,7 +252,8 @@ void HashValue(std::uint32_t& hash,
 std::uint32_t RunChecksum(const RunState& state) {
     std::uint32_t hash = 2166136261u;
 
-    // 角色属性
+    // 章 / 角色属性
+    HashValue(hash, state.chapterId, 1);
     HashValue(hash, state.characterId, 1);
     HashValue(hash, static_cast<std::uint16_t>(state.hp), 2);
     HashValue(hash, static_cast<std::uint16_t>(state.maxHp), 2);
@@ -54,6 +281,12 @@ std::uint32_t RunChecksum(const RunState& state) {
 
         for (std::uint8_t j = 0; j < node.nextCount && j < std::size(node.next); ++j) {
             HashValue(hash, node.next[j], 1);
+        }
+
+        HashValue(hash, node.encounter.enemyCount, 1);
+        for (std::uint8_t j = 0;
+             j < node.encounter.enemyCount && j < kMaxEncounterEnemies; ++j) {
+            HashValue(hash, node.encounter.enemyIds[j], 2);
         }
 
         HashValue(hash, node.cleared ? 1u : 0u, 1);
@@ -93,351 +326,259 @@ std::uint32_t RunChecksum(const RunState& state) {
 
 namespace {
 
-// 检查冒险进度是否符合固定地图路径
+// 检查冒险进度：当前节点必须能从某个入口沿“已清节点”走到；
+// 所有已清节点必须是这条链，不能多清另一条分支。
 static bool ValidateMapProgress(const RunState& state) {
-    // 尚未进入地图时，所有节点均应未完成
-    if (state.currentNode == kNoNode) {
-        for (std::uint8_t i = 0; i < state.nodeCount; ++i) {
-            if (state.nodes[i].cleared) {
-                return false;
-            }
-        }
+    if (state.chapterId >= kChapterCount) return false;
+    const ChapterDef& chapter = kChapters[state.chapterId];
+    const std::uint8_t nodeCount = state.nodeCount;
 
+    if (state.currentNode == kNoNode) {
+        for (std::uint8_t i = 0; i < nodeCount; ++i) {
+            if (state.nodes[i].cleared) return false;
+        }
         return true;
     }
+    if (state.currentNode >= nodeCount) return false;
 
-    // 四条可能的完整章节路径
-    const std::uint8_t paths[4][6] = {
-        {0, 2, 3, 5, 6, 7},
-        {0, 2, 4, 5, 6, 7},
-        {1, 2, 3, 5, 6, 7},
-        {1, 2, 4, 5, 6, 7}
+    bool onChain[kMaxMapNodes]{};
+    std::uint8_t chainCount = 0;
+    auto isEntry = [&chapter](const std::uint8_t node) {
+        for (std::uint8_t i = 0; i < chapter.entryCount; ++i) {
+            if (chapter.entries[i] == node) return true;
+        }
+        return false;
+    };
+    auto clearedPredecessor = [&state, nodeCount](const std::uint8_t target) {
+        int found = -1;
+        for (std::uint8_t i = 0; i < nodeCount; ++i) {
+            if (!state.nodes[i].cleared) continue;
+            for (std::uint8_t j = 0; j < state.nodes[i].nextCount; ++j) {
+                if (state.nodes[i].next[j] == target) {
+                    if (found != -1) return -2;  // 两条已清分支汇合：不可能是单一路径
+                    found = static_cast<int>(i);
+                }
+            }
+        }
+        return found;
     };
 
-    // 检查是否符合任意一条路径
-    for (std::uint8_t p = 0; p < 4; ++p) {
-        bool reached[kMaxMapNodes]{};
-        bool found = false;
-        bool legal = true;
-
-        for (std::uint8_t i = 0; i < 6; ++i) {
-            const std::uint8_t nodeIndex = paths[p][i];
-
-            reached[nodeIndex] = true;
-
-            // 当前节点允许尚未完成
-            if (nodeIndex == state.currentNode) {
-                found = true;
-                break;
+    int cursor = state.currentNode;
+    if (!state.nodes[state.currentNode].cleared) {
+        const int pred = clearedPredecessor(state.currentNode);
+        if (pred == -2) return false;
+        if (pred == -1) {
+            if (!isEntry(state.currentNode)) return false;
+            for (std::uint8_t i = 0; i < nodeCount; ++i) {
+                if (state.nodes[i].cleared) return false;
             }
-
-            // 当前节点之前的节点必须全部完成
-            if (!state.nodes[nodeIndex].cleared) {
-                legal = false;
-                break;
-            }
-        }
-
-        if (!legal || !found) {
-            continue;
-        }
-
-        // 未到达的节点不能提前完成
-        for (std::uint8_t i = 0; i < state.nodeCount; ++i) {
-            if (!reached[i] && state.nodes[i].cleared) {
-                legal = false;
-                break;
-            }
-        }
-
-        if (legal) {
             return true;
         }
+        cursor = pred;
     }
 
-    return false;
+    while (cursor >= 0) {
+        const std::uint8_t node = static_cast<std::uint8_t>(cursor);
+        if (node >= nodeCount || !state.nodes[node].cleared || onChain[node]) {
+            return false;
+        }
+        onChain[node] = true;
+        ++chainCount;
+        const int pred = clearedPredecessor(node);
+        if (pred == -2) return false;
+        if (pred == -1) {
+            if (!isEntry(node)) return false;
+            break;
+        }
+        cursor = pred;
+    }
+
+    for (std::uint8_t i = 0; i < nodeCount; ++i) {
+        if (state.nodes[i].cleared != onChain[i]) return false;
+    }
+    return chainCount > 0;
+}
+
+// 运行中的节点必须与章节蓝图完全一致（有效内容；槽外残留不看）。
+static bool MatchesBlueprint(const MapNode& node, const NodeDef& def) {
+    if (node.kind != def.kind || node.layer != def.layer ||
+        node.nextCount != def.nextCount ||
+        node.encounter.enemyCount != def.encounter.enemyCount) {
+        return false;
+    }
+    for (std::uint8_t i = 0; i < def.nextCount; ++i) {
+        if (node.next[i] != def.next[i]) return false;
+    }
+    for (std::uint8_t i = 0; i < def.encounter.enemyCount; ++i) {
+        if (node.encounter.enemyIds[i] != def.encounter.enemyIds[i]) return false;
+    }
+    return true;
 }
 
 // 检查冒险状态是否合法
 static bool ValidateRunState(const RunState& state) {
-    // 1. 检查角色 ID
-    if (state.characterId >= kCharacterCount) {
-        return false;
-    }
+    // 1. 章 / 角色 / 内容表
+    if (state.chapterId >= kChapterCount) return false;
+    const ChapterDef& chapter = kChapters[state.chapterId];
+    if (ValidateChapter(chapter) != nullptr) return false;
+    if (state.characterId >= kCharacterCount) return false;
+    const CharacterDef& character = kCharacters[state.characterId];
 
-    const CharacterDef& character =
-        kCharacters[state.characterId];
-
-    // 2. 检查角色血量
+    // 2. 血量
     if (state.maxHp != character.maxHp ||
         state.hp < 0 ||
         state.hp > state.maxHp) {
         return false;
     }
 
-    // 3. 检查数组容量
+    // 3. 容量
     if (state.deckCount < character.starterCount ||
         state.deckCount > kMaxDeck ||
         state.relicCount > kMaxRelics ||
-        state.nodeCount != 8 ||
+        state.nodeCount != chapter.nodeCount ||
         state.nodeCount > kMaxMapNodes ||
         state.reward.count > kMaxRewardChoices) {
         return false;
     }
 
-    // 4. 检查卡牌 ID 及角色卡池
+    // 4. 卡牌 ID 及角色卡池
     for (std::uint16_t i = 0; i < state.deckCount; ++i) {
         const CardId card = state.deck[i];
-
-        if (card >= kCardCount) {
-            return false;
-        }
-
+        if (card >= kCardCount) return false;
         bool found = false;
-
         for (std::uint8_t j = 0; j < character.poolCount; ++j) {
             if (character.pool[j] == card) {
                 found = true;
                 break;
             }
         }
-
-        if (!found) {
-            return false;
-        }
+        if (!found) return false;
     }
 
-    // 5. 检查遗物 ID 和重复遗物
+    // 5. 遗物 ID 和重复遗物
     for (std::uint8_t i = 0; i < state.relicCount; ++i) {
-        if (state.relics[i] >= kRelicCount) {
-            return false;
-        }
-
+        if (state.relics[i] >= kRelicCount) return false;
         for (std::uint8_t j = 0; j < i; ++j) {
-            if (state.relics[i] == state.relics[j]) {
-                return false;
-            }
+            if (state.relics[i] == state.relics[j]) return false;
         }
     }
-
-    // 检查初始遗物是否存在
     std::uint8_t initialRelicCount = 0;
-
     for (std::uint16_t i = 0; i < kRelicCount; ++i) {
-        if (kRelics[i].obtain != RelicObtain::Initial) {
-            continue;
-        }
-
+        if (kRelics[i].obtain != RelicObtain::Initial) continue;
         ++initialRelicCount;
-
         bool found = false;
-
         for (std::uint8_t j = 0; j < state.relicCount; ++j) {
             if (state.relics[j] == kRelics[i].id) {
                 found = true;
                 break;
             }
         }
-
-        if (!found) {
-            return false;
-        }
+        if (!found) return false;
     }
 
-    // 6. 检查固定地图拓扑
-    const std::uint8_t expectedNext[8][2] = {
-        {2, kNoNode},
-        {2, kNoNode},
-        {3, 4},
-        {5, kNoNode},
-        {5, kNoNode},
-        {6, kNoNode},
-        {7, kNoNode},
-        {kNoNode, kNoNode}
-    };
-
-    const std::uint8_t expectedNextCount[8] = {
-        1, 1, 2, 1, 1, 1, 1, 0
-    };
-
-    const std::uint8_t expectedLayer[8] = {
-        0, 0, 0, 1, 1, 1, 2, 2
-    };
-
-    const NodeKind expectedKind[8] = {
-        NodeKind::Battle,
-        NodeKind::Battle,
-        NodeKind::Treasure,
-        NodeKind::Battle,
-        NodeKind::Battle,
-        NodeKind::Treasure,
-        NodeKind::Treasure,
-        NodeKind::Boss
-    };
-
-    for (std::uint8_t i = 0; i < 8; ++i) {
-        const MapNode& node = state.nodes[i];
-
-        if (node.kind != static_cast<std::uint8_t>(
-                             expectedKind[i]) ||
-            node.layer != expectedLayer[i] ||
-            node.nextCount != expectedNextCount[i]) {
-            return false;
-        }
-
-        for (std::uint8_t j = 0; j < node.nextCount; ++j) {
-            if (node.next[j] != expectedNext[i][j]) {
-                return false;
-            }
+    // 6. 节点静态内容、类型、后继和遭遇必须与蓝图一致
+    std::uint8_t bossIndex = kNoNode;
+    for (std::uint8_t i = 0; i < state.nodeCount; ++i) {
+        if (!MatchesBlueprint(state.nodes[i], chapter.nodes[i])) return false;
+        if (chapter.nodes[i].kind ==
+            static_cast<std::uint8_t>(NodeKind::Boss)) {
+            bossIndex = i;
         }
     }
+    if (bossIndex == kNoNode) return false;
 
-    // 7. 检查当前节点及地图进度
+    // 7. 当前节点及通用地图进度（不是固定 8 节点路径）
     if (state.currentNode != kNoNode &&
         state.currentNode >= state.nodeCount) {
         return false;
     }
+    if (!ValidateMapProgress(state)) return false;
 
-    if (!ValidateMapProgress(state)) {
-        return false;
-    }
-
-    // 8. 检查冒险结果
+    // 8. 冒险结果
     if (state.outcome != RunOutcome::Ongoing &&
         state.outcome != RunOutcome::Victory &&
         state.outcome != RunOutcome::Defeat) {
         return false;
     }
-
     if (state.outcome == RunOutcome::Defeat) {
-        if (state.hp != 0 ||
-            state.currentNode == kNoNode) {
-            return false;
-        }
-
+        if (state.hp != 0 || state.currentNode == kNoNode) return false;
         const MapNode& node = state.nodes[state.currentNode];
-
-        // 只能在尚未完成的战斗节点失败
-        if (node.cleared ||
-            node.kind == static_cast<std::uint8_t>(
-                             NodeKind::Treasure)) {
-            return false;
-        }
+        if (node.cleared || !IsCombatKind(node.kind)) return false;
     } else if (state.hp <= 0) {
         return false;
     }
-
-    // 首领完成必须与冒险胜利一致
-    if (state.nodes[7].cleared !=
+    if (state.nodes[bossIndex].cleared !=
         (state.outcome == RunOutcome::Victory)) {
         return false;
     }
-
     if (state.outcome == RunOutcome::Victory &&
-        state.currentNode != 7) {
+        state.currentNode != bossIndex) {
         return false;
     }
 
-    // 9. 检查统计与实际完成节点数量
+    // 9. 统计：只数真正打完的战斗；营火、宝箱不算胜场
     std::uint16_t battlesWon = 0;
     std::uint8_t treasuresCleared = 0;
-
     for (std::uint8_t i = 0; i < state.nodeCount; ++i) {
-        if (!state.nodes[i].cleared) {
-            continue;
-        }
-
+        if (!state.nodes[i].cleared) continue;
         if (state.nodes[i].kind ==
             static_cast<std::uint8_t>(NodeKind::Treasure)) {
             ++treasuresCleared;
-        } else {
+        } else if (IsCombatKind(state.nodes[i].kind)) {
             ++battlesWon;
         }
     }
+    if (state.stats.battlesWon != battlesWon) return false;
 
-    if (state.stats.battlesWon != battlesWon) {
-        return false;
-    }
-
-    // 10. 检查奖励状态
+    // 10. 奖励状态
     if (state.reward.pending) {
-        if (state.reward.count == 0 ||
+        if (state.reward.count != kMaxRewardChoices ||
             state.currentNode == kNoNode ||
             state.outcome != RunOutcome::Ongoing) {
             return false;
         }
-
         const MapNode& node = state.nodes[state.currentNode];
-
-        if (!node.cleared) {
-            return false;
-        }
-
-        // 卡牌奖励
+        if (!node.cleared) return false;
         if (state.reward.kind == RewardKind::Card) {
-            // 只能由普通战斗产生
-            if (node.kind != static_cast<std::uint8_t>(
-                                 NodeKind::Battle)) {
+            // 牌组满 40 时 ApplyBattleResult 不发奖励；正常状态不应再有待选牌。
+            // 有奖励也必须是完整的三选一，不能是职业池只生出一张的残缺快照。
+            if (node.kind != static_cast<std::uint8_t>(NodeKind::Battle) ||
+                state.deckCount >= kMaxDeck ||
+                character.poolCount < kMaxRewardChoices) {
                 return false;
             }
-
             for (std::uint8_t i = 0; i < state.reward.count; ++i) {
                 const CardId card = state.reward.cards[i];
-
-                if (card >= kCardCount) {
-                    return false;
-                }
-
+                if (card >= kCardCount) return false;
                 bool found = false;
-
-                for (std::uint8_t j = 0;
-                     j < character.poolCount; ++j) {
+                for (std::uint8_t j = 0; j < character.poolCount; ++j) {
                     if (character.pool[j] == card) {
                         found = true;
                         break;
                     }
                 }
-
-                if (!found) {
-                    return false;
-                }
-
-                // 候选卡牌不能重复
+                if (!found) return false;
                 for (std::uint8_t j = 0; j < i; ++j) {
-                    if (state.reward.cards[j] == card) {
-                        return false;
-                    }
+                    if (state.reward.cards[j] == card) return false;
                 }
             }
         } else if (state.reward.kind == RewardKind::Relic) {
-            // 遗物奖励
-            if (node.kind != static_cast<std::uint8_t>(
-                                 NodeKind::Treasure) ||
+            if (node.kind != static_cast<std::uint8_t>(NodeKind::Treasure) ||
+                state.reward.count != kMaxRewardChoices ||
                 state.relicCount >= kMaxRelics) {
                 return false;
             }
-
             for (std::uint8_t i = 0; i < state.reward.count; ++i) {
                 const RelicId relic = state.reward.relics[i];
-
                 if (relic >= kRelicCount ||
                     kRelics[relic].obtain != RelicObtain::Treasure) {
                     return false;
                 }
-
-                // 不允许候选包含已拥有的遗物
-                for (std::uint8_t j = 0;
-                     j < state.relicCount; ++j) {
-                    if (state.relics[j] == relic) {
-                        return false;
-                    }
+                for (std::uint8_t j = 0; j < state.relicCount; ++j) {
+                    if (state.relics[j] == relic) return false;
                 }
-
-                // 候选遗物不能重复
                 for (std::uint8_t j = 0; j < i; ++j) {
-                    if (state.reward.relics[j] == relic) {
-                        return false;
-                    }
+                    if (state.reward.relics[j] == relic) return false;
                 }
             }
         } else {
@@ -447,36 +588,21 @@ static bool ValidateRunState(const RunState& state) {
         return false;
     }
 
-    // 11. 检查宝箱节点及已领取遗物数量
+    // 11. 宝箱与已领取遗物数量（K1 阶段仍然是必领一个，S1 再加跳过）
     std::uint8_t expectedRelicCount =
-        initialRelicCount + treasuresCleared;
-
-    // 当前宝箱已完成，但是遗物尚未领取
-    if (state.reward.pending &&
-        state.reward.kind == RewardKind::Relic) {
-        if (treasuresCleared == 0) {
-            return false;
-        }
-
+        static_cast<std::uint8_t>(initialRelicCount + treasuresCleared);
+    if (state.reward.pending && state.reward.kind == RewardKind::Relic) {
+        if (treasuresCleared == 0) return false;
         --expectedRelicCount;
     }
-
-    if (state.relicCount != expectedRelicCount) {
-        return false;
-    }
-
-    // 当前宝箱只能处于已完成状态
+    if (state.relicCount != expectedRelicCount) return false;
     if (state.currentNode != kNoNode) {
-        const MapNode& current =
-            state.nodes[state.currentNode];
-
-        if (current.kind == static_cast<std::uint8_t>(
-                                NodeKind::Treasure) &&
-            !current.cleared) {
-            return false;
-        }
+        const MapNode& current = state.nodes[state.currentNode];
+        const bool instantNode =
+            current.kind == static_cast<std::uint8_t>(NodeKind::Treasure) ||
+            current.kind == static_cast<std::uint8_t>(NodeKind::Rest);
+        if (instantNode && !current.cleared) return false;
     }
-
     return true;
 }
 
@@ -485,15 +611,18 @@ static bool ValidateRunState(const RunState& state) {
 Adventure Adventure::Create(std::uint8_t characterId, std::uint32_t seed) {
     Adventure adventure;
 
-    if (ValidateContent() != nullptr || characterId >= kCharacterCount) {
+    if (ValidateContent() != nullptr || characterId >= kCharacterCount ||
+        kChapterCount == 0 || ValidateChapter(kChapters[0]) != nullptr) {
         return {};
     }
 
     RunState& state = adventure.state_;
     const CharacterDef& character = kCharacters[characterId];
+    const ChapterDef& chapter = kChapters[0];
 
     // 从角色表读取血量和初始牌组
     state.characterId = characterId;
+    state.chapterId = 0;
     state.hp = character.maxHp;
     state.maxHp = character.maxHp;
     state.deckCount = character.starterCount;
@@ -507,7 +636,6 @@ Adventure Adventure::Create(std::uint8_t characterId, std::uint32_t seed) {
     for (std::uint16_t i = state.deckCount; i > 1; --i) {
         const std::uint16_t j =
             static_cast<std::uint16_t>(rng.Range(i));
-
         const CardId temp = state.deck[i - 1];
         state.deck[i - 1] = state.deck[j];
         state.deck[j] = temp;
@@ -517,28 +645,24 @@ Adventure Adventure::Create(std::uint8_t characterId, std::uint32_t seed) {
     // 按内容表顺序加入所有初始遗物
     for (std::uint16_t i = 0; i < kRelicCount; ++i) {
         if (kRelics[i].obtain == RelicObtain::Initial) {
-            if (state.relicCount >= kMaxRelics) {
-                return {};
-            }
+            if (state.relicCount >= kMaxRelics) return {};
             state.relics[state.relicCount++] = kRelics[i].id;
         }
     }
 
-    // 固定地图：两个入口在节点 2 汇合，第二层分支在节点 5 汇合
-    state.nodeCount = 8;
-
-    const auto battle = static_cast<std::uint8_t>(NodeKind::Battle);
-    const auto treasure = static_cast<std::uint8_t>(NodeKind::Treasure);
-    const auto boss = static_cast<std::uint8_t>(NodeKind::Boss);
-
-    state.nodes[0] = {battle,   0, {2, kNoNode}, 1, false};
-    state.nodes[1] = {battle,   0, {2, kNoNode}, 1, false};
-    state.nodes[2] = {treasure, 0, {3, 4},       2, false};
-    state.nodes[3] = {battle,   1, {5, kNoNode}, 1, false};
-    state.nodes[4] = {battle,   1, {5, kNoNode}, 1, false};
-    state.nodes[5] = {treasure, 1, {6, kNoNode}, 1, false};
-    state.nodes[6] = {treasure, 2, {7, kNoNode}, 1, false};
-    state.nodes[7] = {boss,     2, {kNoNode, kNoNode}, 0, false};
+    // 地图从 ChapterDef 拷贝：内容是蓝图，cleared 是本轮进度。
+    state.nodeCount = chapter.nodeCount;
+    for (std::uint8_t i = 0; i < chapter.nodeCount; ++i) {
+        const NodeDef& def = chapter.nodes[i];
+        MapNode& node = state.nodes[i];
+        node.kind = def.kind;
+        node.layer = def.layer;
+        node.next[0] = def.next[0];
+        node.next[1] = def.next[1];
+        node.nextCount = def.nextCount;
+        node.encounter = def.encounter;
+        node.cleared = false;
+    }
 
     adventure.valid_ = true;
     return adventure;
@@ -578,7 +702,13 @@ RunResult Adventure::EnterNode(std::uint8_t nodeIndex) {
     bool reachable = false;
 
     if (state_.currentNode == kNoNode) {
-        reachable = (nodeIndex == 0 || nodeIndex == 1);
+        const ChapterDef& chapter = kChapters[state_.chapterId];
+        for (std::uint8_t i = 0; i < chapter.entryCount; ++i) {
+            if (chapter.entries[i] == nodeIndex) {
+                reachable = true;
+                break;
+            }
+        }
     } else {
         const MapNode& current = state_.nodes[state_.currentNode];
 
@@ -602,45 +732,25 @@ RunResult Adventure::EnterNode(std::uint8_t nodeIndex) {
 
     MapNode& node = state_.nodes[nodeIndex];
 
-    // 进入宝箱节点时生成遗物候选
+    // 进入宝箱节点时生成遗物候选；D1 要求每张宝箱对每名玩家都有 3 个合法候选。
     if (node.kind == static_cast<std::uint8_t>(NodeKind::Treasure)) {
-        RewardChoice reward{};
-        reward.kind = RewardKind::Relic;
-
-        // 按遗物 ID 顺序遍历内容表
-        for (std::uint16_t i = 0; i < kRelicCount; ++i) {
-            if (reward.count >= kMaxRewardChoices) {
-                break;
-            }
-
-            // 只允许宝箱来源的遗物
-            if (kRelics[i].obtain != RelicObtain::Treasure) {
-                continue;
-            }
-
-            // 检查玩家是否已经拥有该遗物
-            bool owned = false;
-
-            for (std::uint8_t j = 0; j < state_.relicCount; ++j) {
-                if (state_.relics[j] == kRelics[i].id) {
-                    owned = true;
-                    break;
-                }
-            }
-
-            // 未拥有的遗物加入候选
-            if (!owned) {
-                reward.relics[reward.count++] = kRelics[i].id;
-            }
-        }
-
-        // 宝箱没有可选遗物时视为状态异常
-        if (reward.count == 0) {
+        std::uint32_t rngState = state_.rngState;
+        const RewardChoice reward = DrawTreasureReward(
+            kRelics, kRelicCount, state_.relics, state_.relicCount, rngState);
+        if (reward.count != kMaxRewardChoices) {
             return {RunCode::InternalError};
         }
-
-        reward.pending = true;
+        state_.rngState = rngState;
         state_.reward = reward;
+        node.cleared = true;
+    }
+
+    // 营火：立即回复 1/7 最大生命，封顶 maxHp；节点随即完成，不产生奖励。
+    if (node.kind == static_cast<std::uint8_t>(NodeKind::Rest)) {
+        const int healed = static_cast<int>(state_.hp) +
+                           OneSeventhRecovery(state_.maxHp);
+        state_.hp = static_cast<std::int16_t>(
+            healed > state_.maxHp ? state_.maxHp : healed);
         node.cleared = true;
     }
 
@@ -682,32 +792,31 @@ BattleConfig Adventure::MakeBattleConfig() const {
         return {};
     }
 
-    // 根据当前节点确定敌人 ID
-    std::uint16_t enemyId = 0;
-
-    if (state_.currentNode == 0 || state_.currentNode == 1) {
-        enemyId = 0;
-    } else if (state_.currentNode == 3 || state_.currentNode == 4) {
-        enemyId = 1;
-    } else if (state_.currentNode == 7) {
-        enemyId = 2;
-    } else {
+    // 当前节点的整组遭遇照搬；不再按节点下标写死某一种敌人。
+    const EncounterDef& encounter = node.encounter;
+    if (encounter.enemyCount == 0 ||
+        encounter.enemyCount > kMaxEncounterEnemies ||
+        encounter.enemyCount > kMaxEnemies) {
         return {};
     }
+    for (std::uint8_t i = 0; i < encounter.enemyCount; ++i) {
+        if (encounter.enemyIds[i] >= kEnemyCount) return {};
+    }
 
-    // 检查敌人和玩家数据是否合法
-    if (enemyId >= kEnemyCount ||
-        state_.hp <= 0 ||
+    // 检查玩家数据是否合法
+    if (state_.hp <= 0 ||
         state_.hp > state_.maxHp ||
         state_.deckCount > kMaxDeck ||
         state_.relicCount > kMaxRelics) {
         return {};
     }
 
-    // 单机冒险每场只有一个玩家和一个敌人
+    // 单机冒险：一个玩家，对当前遭遇的 1～3 个敌人
     config.playerCount = 1;
-    config.enemyCount = 1;
-    config.enemyIds[0] = enemyId;
+    config.enemyCount = encounter.enemyCount;
+    for (std::uint8_t i = 0; i < encounter.enemyCount; ++i) {
+        config.enemyIds[i] = encounter.enemyIds[i];
+    }
 
     PlayerSetup& player = config.players[0];
 
@@ -778,31 +887,48 @@ RunResult Adventure::ApplyBattleResult(const BattleState& final) {
     // 检查战斗配置是否与当前节点对应
     const BattleConfig config = MakeBattleConfig();
 
-    if (config.enemyCount != 1 ||
-        final.playerCount != 1 ||
-        final.enemyCount != 1 ||
-        final.actorCount != 2) {
+    if (config.playerCount != 1 ||
+        config.enemyCount == 0 ||
+        config.enemyCount > kMaxEncounterEnemies ||
+        final.playerCount != config.playerCount ||
+        final.enemyCount != config.enemyCount ||
+        final.actorCount !=
+            static_cast<std::uint8_t>(config.playerCount + config.enemyCount)) {
         return {RunCode::InternalError};
     }
 
     const ActorState& player = final.actors[kPlayerActorBase];
-    const ActorState& enemy = final.actors[kEnemyActorBase];
 
-    // 检查角色身份、敌人身份及血量
+    // 检查玩家身份及血量
     if (player.kind != ActorKind::Player ||
-        enemy.kind != ActorKind::Enemy ||
         player.characterId != state_.characterId ||
-        enemy.enemyId != config.enemyIds[0] ||
         player.maxHp != state_.maxHp ||
         player.hp < 0 ||
         player.hp > state_.maxHp) {
         return {RunCode::InternalError};
     }
 
+    // 每个敌人槽都要与当前遭遇的 ID 和血量范围一致（顺序、身份都不许换）。
+    for (std::uint8_t i = 0; i < config.enemyCount; ++i) {
+        const ActorState& enemy = final.actors[kEnemyActorBase + i];
+        const std::uint16_t enemyId = config.enemyIds[i];
+        if (enemy.kind != ActorKind::Enemy ||
+            enemy.enemyId != enemyId ||
+            enemy.maxHp != kEnemies[enemyId].maxHp ||
+            enemy.hp < 0 ||
+            enemy.hp > enemy.maxHp) {
+            return {RunCode::InternalError};
+        }
+    }
+
     // 检查血量与战斗结果是否一致
-    if (final.outcome == Outcome::Victory &&
-        (player.hp <= 0 || enemy.hp != 0)) {
-        return {RunCode::InternalError};
+    if (final.outcome == Outcome::Victory) {
+        if (player.hp <= 0) return {RunCode::InternalError};
+        for (std::uint8_t i = 0; i < config.enemyCount; ++i) {
+            if (final.actors[kEnemyActorBase + i].hp != 0) {
+                return {RunCode::InternalError};
+            }
+        }
     }
 
     if (final.outcome == Outcome::Defeat && player.hp != 0) {
@@ -820,7 +946,7 @@ RunResult Adventure::ApplyBattleResult(const BattleState& final) {
         const CharacterDef& character =
             kCharacters[state_.characterId];
 
-        if (character.poolCount == 0 ||
+        if (character.poolCount < kMaxRewardChoices ||
             character.poolCount > kMaxPoolCards) {
             return {RunCode::InternalError};
         }
@@ -832,7 +958,7 @@ RunResult Adventure::ApplyBattleResult(const BattleState& final) {
             pool[i] = character.pool[i];
         }
 
-        // §9 第 6 条：从战斗结束时的随机态继续，用 Fisher–Yates 洗牌。
+        // §9 第 7 条：从战斗结束时的随机态继续，用 Fisher–Yates 洗牌。
         for (std::uint8_t i = character.poolCount; i > 1; --i) {
             const std::uint8_t j =
                 static_cast<std::uint8_t>(rng.Range(i));
@@ -901,9 +1027,8 @@ RunResult Adventure::ChooseReward(std::uint8_t index) {
         return {RunCode::NotPending};
     }
 
-    // 检查候选数量是否合法
-    if (state_.reward.count == 0 ||
-        state_.reward.count > kMaxRewardChoices) {
+    // v0.2 的待选奖励固定三选一；不存在 1～2 个候选的正常流程。
+    if (state_.reward.count != kMaxRewardChoices) {
         return {RunCode::InternalError};
     }
 
@@ -916,16 +1041,13 @@ RunResult Adventure::ChooseReward(std::uint8_t index) {
     if (state_.reward.kind == RewardKind::Card) {
         const CardId card = state_.reward.cards[index];
 
-        // 检查卡牌 ID 和牌组容量
+        // 牌组已满时不会生成待选牌奖励；不存在从满牌组状态“领取但不追加”的路径。
         if (card >= kCardCount ||
-            state_.deckCount > kMaxDeck) {
+            state_.deckCount >= kMaxDeck) {
             return {RunCode::InternalError};
         }
 
-        // 牌组未满时追加卡牌
-        if (state_.deckCount < kMaxDeck) {
-            state_.deck[state_.deckCount++] = card;
-        }
+        state_.deck[state_.deckCount++] = card;
     } else if (state_.reward.kind == RewardKind::Relic) {
         // 领取遗物奖励
         const RelicId relic = state_.reward.relics[index];

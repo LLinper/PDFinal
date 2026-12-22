@@ -43,14 +43,16 @@ inline constexpr std::uint8_t  kMaxEffectsPerCard   = 4;
 inline constexpr std::uint8_t  kMaxEffectsPerIntent = 3;
 inline constexpr std::uint8_t  kMaxIntentsPerEnemy  = 8;
 inline constexpr std::uint16_t kMaxEventsPerStep    = 256;
-inline constexpr std::uint16_t kMaxCardDefs         = 64;
-inline constexpr std::uint16_t kMaxRelicDefs        = 16;
-inline constexpr std::uint16_t kMaxIntentDefs       = 64;
+inline constexpr std::uint16_t kMaxCardDefs         = 96;
+inline constexpr std::uint16_t kMaxRelicDefs        = 32;
+inline constexpr std::uint16_t kMaxIntentDefs       = 128;
 inline constexpr std::uint8_t  kMaxCharacterDefs    = 4;
-inline constexpr std::uint16_t kMaxEnemyDefs        = 16;   // 敌人表容量（不是 kMaxEnemies：那是场上敌人位）
+inline constexpr std::uint16_t kMaxEnemyDefs        = 32;   // 敌人表容量（不是 kMaxEnemies：那是场上敌人位）
 inline constexpr std::uint8_t  kMaxMapNodes         = 16;
+inline constexpr std::uint8_t  kMaxChapterEntries   = 4;   // 一章的入口节点上限
+inline constexpr std::uint8_t  kMaxEncounterEnemies = 3;   // 本轮遭遇最多同场敌人（World 仍支持 kMaxEnemies=8）
 inline constexpr std::uint8_t  kMaxRewardChoices    = 3;
-inline constexpr std::uint8_t  kMaxPoolCards        = 8;    // 每个角色卡池
+inline constexpr std::uint8_t  kMaxPoolCards        = 16;   // 每个角色卡池（v0.2 为本章新卡牌留位）
 inline constexpr std::uint8_t  kMaxStarterCards     = 10;   // 初始牌组
 
 // 数值上限：字段是 int16_t，不设上限迟早溢出；写入前一律 clamp
@@ -60,7 +62,8 @@ inline constexpr std::int16_t kMaxEnergy        = 5;   // 能量上限（docs/02
 inline constexpr std::int16_t kMaxHp            = 32767;
 
 // 快照版本：BattleState / RunState 加字段就 +1，Load 拒绝不匹配的版本
-inline constexpr std::uint32_t kSnapshotVersion = 4;   // v3→v4：RewardChoice 加 kind / relics
+// v4→v5：ChapterDef / EncounterDef + RunState.chapterId + 群敌/营火。
+inline constexpr std::uint32_t kSnapshotVersion = 5;
 
 // ---------------------------------------------------------------------------
 // 状态与阵营

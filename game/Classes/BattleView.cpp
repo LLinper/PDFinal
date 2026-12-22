@@ -345,7 +345,6 @@ private:
         for (const auto& status : a.status)
             if (status.layers > 0) info += "   " + Status(status.id) + to_string(status.layers);
         if (a.hp <= 0) info = "已倒下";
-        if (aimed) info = enemy ? "点击此处攻击" : "点击此处支援";
         auto* label = Write(*hud_, info, 15, {x,529}, aimed ? gold : enemy ? red : jade);
         float width = label->getContentSize().width;
         const float maxText = seat.width - 20;
@@ -423,12 +422,12 @@ private:
                 Name(id) + "  " : "全体敌人 · " + Name(id) + " 预览  ";
             return name + prefix + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
                 "    掉血 " + to_string(d.hpLost) + (d.lethal ? "    可击败" : Extra(card)) +
-                (selected_ ? "     |     A/D 切换目标，Enter 确认" :
+                (selected_ ? "     |     A/D 切换，点击敌人或 Enter 确认" :
                  TargetOf(card) == TargetKind::SingleEnemy ? "     |     点击选牌" : "     |     点击打出");
         }
         const auto support = World().PreviewSupport(Me(), card.id, selected_ ? id : core::kNoActor,
                                                     selected_ ? id : Me());
-        return name + SupportText(support) + (selected_ ? "    点击队友确认" : "    点击打出");
+        return name + SupportText(support) + (selected_ ? "    点击友方或 Enter 确认" : "    点击打出");
     }
 
     void Render() {

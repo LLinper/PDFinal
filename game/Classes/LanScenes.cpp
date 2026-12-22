@@ -72,13 +72,28 @@ core::BattleConfig MakeBattle() {
         player.deckCount = character.starterCount;
         std::copy_n(character.starterDeck, player.deckCount, player.deck);
         for (core::RelicId relic = 0; relic < core::kRelicCount && player.relicCount < core::kMaxRelics; ++relic) {
-            player.relics[player.relicCount++] = relic;
+            if (core::kRelics[relic].obtain == core::RelicObtain::Initial)
+                player.relics[player.relicCount++] = relic;
         }
     }
     return config;
 }
 
 }  // namespace
+
+bool VerifyLanLoadout() {
+    const auto config = MakeBattle();
+    for (int i = 0; i < config.playerCount; ++i) {
+        const auto& player = config.players[i];
+        int expected = 0;
+        for (core::RelicId id = 0; id < core::kRelicCount; ++id) {
+            if (core::kRelics[id].obtain != core::RelicObtain::Initial) continue;
+            if (expected >= player.relicCount || player.relics[expected++] != id) return false;
+        }
+        if (expected != player.relicCount) return false;
+    }
+    return config.playerCount == 2;
+}
 
 // 外部链接：BattleView.h 已声明，BattleView.cpp 也调它（联机错误提示的同一份文案）。
 const char* LanErrorText(net::LanError error) {
