@@ -96,6 +96,147 @@ RewardChoice DrawTreasureReward(const RelicDef* relics,
     return reward;
 }
 
+RewardDraw DrawCardReward(const PlayerSetup& player,
+                          const std::uint32_t rngState) {
+    RewardDraw result{};
+    result.nextRng = rngState;
+    if (player.characterId >= kCharacterCount ||
+        player.deckCount > kMaxDeck) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
+
+    RewardChoice choice{};
+    choice.kind = RewardKind::Card;
+
+    // 牌组已满：自动跳过，不弹出奖励，不消耗随机数。
+    if (player.deckCount == kMaxDeck) {
+        result.choice = choice;
+        return result;
+    }
+
+    const CharacterDef& character = kCharacters[player.characterId];
+    if (character.poolCount < kMaxRewardChoices ||
+        character.poolCount > kMaxPoolCards) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
+
+    CardId pool[kMaxPoolCards]{};
+    for (std::uint8_t i = 0; i < character.poolCount; ++i) {
+        const CardId card = character.pool[i];
+        if (card >= kCardCount) {
+            result.code = RunCode::InternalError;
+            return result;
+        }
+        for (std::uint8_t j = 0; j < i; ++j) {
+            if (pool[j] == card) {
+                result.code = RunCode::InternalError;
+                return result;
+            }
+        }
+        pool[i] = card;
+    }
+
+    // §9 第 7 条：从传入的随机态继续，用 Fisher–Yates 洗该角色完整卡池。
+    Rng rng{rngState};
+    for (std::uint8_t i = character.poolCount; i > 1; --i) {
+        const std::uint8_t j =
+            static_cast<std::uint8_t>(rng.Range(i));
+        const CardId temp = pool[i - 1];
+        pool[i - 1] = pool[j];
+        pool[j] = temp;
+    }
+    for (std::uint8_t i = 0;
+         i < character.poolCount && i < kMaxRewardChoices;
+         ++i) {
+        choice.cards[choice.count++] = pool[i];
+    }
+    choice.pending = true;
+
+    result.choice = choice;
+    result.nextRng = rng.state;
+    return result;
+}
+
+RewardDraw DrawRelicReward(const PlayerSetup& player,
+                           const std::uint32_t rngState) {
+    RewardDraw result{};
+    result.nextRng = rngState;
+    if (player.relicCount > kMaxRelics) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
+
+    for (std::uint8_t i = 0; i < player.relicCount; ++i) {
+        if (player.relics[i] >= kRelicCount) {
+            result.code = RunCode::InternalError;
+            return result;
+        }
+        for (std::uint8_t j = 0; j < i; ++j) {
+            if (player.relics[i] == player.relics[j]) {
+                result.code = RunCode::InternalError;
+                return result;
+            }
+        }
+    }
+
+    // 联机与单机一致：遗物槽已满不是“自动跳过”，正常流程不会走到这里。
+    if (player.relicCount >= kMaxRelics) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
+
+    // §9 第 6 条：从全部未拥有的宝箱来源中无放回洗牌并取前三。
+    std::uint32_t nextRng = rngState;
+    const RewardChoice choice = DrawTreasureReward(
+        kRelics, kRelicCount, player.relics, player.relicCount, nextRng);
+    if (choice.count != kMaxRewardChoices) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
+
+    result.choice = choice;
+    result.nextRng = nextRng;
+    return result;
+}
+
+TeamRewardDraw DrawTeamRewards(const RewardKind kind,
+                               const PlayerSetup* players,
+                               const std::uint8_t playerCount,
+                               const std::uint32_t rngState) {
+    TeamRewardDraw result{};
+    result.nextRng = rngState;
+    if (players == nullptr || playerCount == 0 || playerCount > 2 ||
+        (kind != RewardKind::Card && kind != RewardKind::Relic)) {
+        result.code = RunCode::InternalError;
+        return result;
+    }
+
+    // 固定按下标 0 → 1 顺序生成；中间结果先放局部，任一失败整批不提交。
+    RewardChoice offers[kMaxPlayers]{};
+    std::uint32_t rng = rngState;
+    for (std::uint8_t i = 0; i < playerCount; ++i) {
+        const RewardDraw draw =
+            kind == RewardKind::Card
+                ? DrawCardReward(players[i], rng)
+                : DrawRelicReward(players[i], rng);
+        if (draw.code != RunCode::Ok) {
+            result.code = RunCode::InternalError;
+            result.nextRng = rngState;
+            return result;
+        }
+        offers[i] = draw.choice;
+        rng = draw.nextRng;
+    }
+
+    for (std::uint8_t i = 0; i < playerCount; ++i) {
+        result.offers[i] = offers[i];
+    }
+    result.nextRng = rng;
+    return result;
+}
+
 const char* ValidateChapter(const ChapterDef& chapter) {
     if (chapter.id >= kChapterCount) return "Invalid chapter id.";
     if (chapter.nodeCount == 0 || chapter.nodeCount > kMaxMapNodes) {
@@ -734,14 +875,21 @@ RunResult Adventure::EnterNode(std::uint8_t nodeIndex) {
 
     // 进入宝箱节点时生成遗物候选；D1 要求每张宝箱对每名玩家都有 3 个合法候选。
     if (node.kind == static_cast<std::uint8_t>(NodeKind::Treasure)) {
-        std::uint32_t rngState = state_.rngState;
-        const RewardChoice reward = DrawTreasureReward(
-            kRelics, kRelicCount, state_.relics, state_.relicCount, rngState);
-        if (reward.count != kMaxRewardChoices) {
+        PlayerSetup setup{};
+        setup.characterId = state_.characterId;
+        setup.relicCount = state_.relicCount;
+        for (std::uint8_t i = 0; i < state_.relicCount; ++i) {
+            setup.relics[i] = state_.relics[i];
+        }
+
+        const RewardDraw draw =
+            DrawRelicReward(setup, state_.rngState);
+        if (draw.code != RunCode::Ok ||
+            draw.choice.count != kMaxRewardChoices) {
             return {RunCode::InternalError};
         }
-        state_.rngState = rngState;
-        state_.reward = reward;
+        state_.rngState = draw.nextRng;
+        state_.reward = draw.choice;
         node.cleared = true;
     }
 
@@ -937,52 +1085,26 @@ RunResult Adventure::ApplyBattleResult(const BattleState& final) {
 
     // 生成临时奖励，避免失败时修改冒险状态
     RewardChoice reward{};
-    Rng rng{final.rngState};
+    std::uint32_t nextRng = final.rngState;
 
     // 普通战斗胜利且牌组未满时生成卡牌奖励
     if (final.outcome == Outcome::Victory &&
         node.kind == static_cast<std::uint8_t>(NodeKind::Battle) &&
         state_.deckCount < kMaxDeck) {
-        const CharacterDef& character =
-            kCharacters[state_.characterId];
-
-        if (character.poolCount < kMaxRewardChoices ||
-            character.poolCount > kMaxPoolCards) {
+        PlayerSetup setup{};
+        setup.characterId = state_.characterId;
+        setup.deckCount = state_.deckCount;
+        const RewardDraw draw = DrawCardReward(setup, final.rngState);
+        if (draw.code != RunCode::Ok) {
             return {RunCode::InternalError};
         }
-
-        // 复制角色卡池
-        CardId pool[kMaxPoolCards]{};
-
-        for (std::uint8_t i = 0; i < character.poolCount; ++i) {
-            pool[i] = character.pool[i];
-        }
-
-        // §9 第 7 条：从战斗结束时的随机态继续，用 Fisher–Yates 洗牌。
-        for (std::uint8_t i = character.poolCount; i > 1; --i) {
-            const std::uint8_t j =
-                static_cast<std::uint8_t>(rng.Range(i));
-
-            const CardId temp = pool[i - 1];
-            pool[i - 1] = pool[j];
-            pool[j] = temp;
-        }
-
-        // 从洗牌后的卡池取前 3 张
-        reward.kind = RewardKind::Card;
-
-        for (std::uint8_t i = 0;
-             i < character.poolCount && i < kMaxRewardChoices;
-             ++i) {
-            reward.cards[reward.count++] = pool[i];
-        }
-
-        reward.pending = true;
+        reward = draw.choice;
+        nextRng = draw.nextRng;
     }
 
     // 回写血量、随机状态及奖励
     state_.hp = player.hp;
-    state_.rngState = rng.state;
+    state_.rngState = nextRng;
     state_.reward = reward;
 
     // 累计回合数，防止 uint16_t 溢出
