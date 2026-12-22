@@ -7,8 +7,19 @@
 
 using namespace core;
 
+namespace {
+
+// D1 的 S00–S12 两次分叉：上面走 1-1 / 1-3，下面走 2-1 / 2-4；中间共用
+// 小BOSS、宝箱、营火、首领，任何一条完整路线都是 9 个节点。
+constexpr std::uint8_t kTopRoute[9] = {0, 1, 2, 5, 6, 7, 8, 11, 12};
+constexpr std::uint8_t kBottomRoute[9] = {0, 3, 4, 5, 6, 9, 10, 11, 12};
+
+bool IsKind(const MapNode& node, NodeKind kind) {
+    return node.kind == static_cast<std::uint8_t>(kind);
+}
+
 // 用 World 创建初始战局，再构造指定战果，单独验证冒险结算。
-static bool MakeFinalBattleState(
+bool MakeFinalBattleState(
     const Adventure& adventure,
     Outcome outcome,
     std::int16_t hp,
@@ -18,60 +29,61 @@ static bool MakeFinalBattleState(
         adventure.State().rngState);
 
     CHECK(world.IsValid());
-
-    if (!world.IsValid()) {
-        return false;
-    }
+    if (!world.IsValid()) return false;
 
     final = world.State();
-
     final.phase = Phase::BattleOver;
     final.outcome = outcome;
     final.round = 3;
-
     final.actors[kPlayerActorBase].hp = hp;
 
     if (outcome == Outcome::Victory) {
-        final.actors[kEnemyActorBase].hp = 0;
+        // 群敌：必须所有敌人槽都归零才是有利的战果。
+        for (std::uint8_t i = 0; i < final.enemyCount; ++i) {
+            final.actors[kEnemyActorBase + i].hp = 0;
+        }
     }
-
     return true;
 }
 
+// 当前战斗节点：真建一场（单敌或群敌）→ 全灭结局 → 回到冒险。
+bool WinCurrentBattle(Adventure& adventure, std::int16_t hp, std::uint8_t pick) {
+    BattleState final{};
+    if (!MakeFinalBattleState(adventure, Outcome::Victory, hp, final)) return false;
+    CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
+    if (adventure.State().reward.pending) {
+        CHECK(adventure.ChooseReward(pick).code == RunCode::Ok);
+    }
+    return adventure.State().outcome == RunOutcome::Ongoing;
+}
+
+}  // namespace
+
 void Test_Adventure_SnapshotIgnoresSlots() {
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
     RunSnapshot snapshot = adventure.Save();
-
+    CHECK(snapshot.version == kSnapshotVersion);
+    CHECK(snapshot.version == 5);
     CHECK(snapshot.state.deckCount < kMaxDeck);
     CHECK(snapshot.state.nodeCount < kMaxMapNodes);
-
     if (snapshot.state.deckCount >= kMaxDeck ||
         snapshot.state.nodeCount >= kMaxMapNodes) {
         return;
     }
 
-    // 修改牌组的无效槽位
+    // 无效槽不承载状态：改它们既不参与校验和，也不影响 Load。
     snapshot.state.deck[snapshot.state.deckCount] = 65535;
-
-    // 修改地图的无效槽位
     snapshot.state.nodes[snapshot.state.nodeCount].kind = 255;
-
-    // 修改未启用的奖励数组
+    snapshot.state.nodes[snapshot.state.nodeCount].encounter.enemyCount = 255;
+    snapshot.state.nodes[snapshot.state.nodeCount].cleared = true;
     snapshot.state.reward.cards[0] = 65535;
 
     Adventure restored;
-
     const bool loaded = restored.Load(snapshot);
-
-    // 修改无效槽位不应影响快照加载
     CHECK(loaded);
-
     if (loaded) {
         CHECK(restored.IsValid());
         CHECK(restored.Save().checksum == snapshot.checksum);
@@ -80,463 +92,366 @@ void Test_Adventure_SnapshotIgnoresSlots() {
 
 void Test_Adventure_SnapshotReject() {
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
     const RunSnapshot before = adventure.Save();
-
-    // 测试非法版本
+    const std::uint32_t checksum = before.checksum;
     RunSnapshot bad = before;
-    ++bad.version;
 
+    // v0.1-beta 的 v4 快照不迁：直接按版本拒绝。
+    bad.version = 4;
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试非法校验和
+    bad = before;
+    ++bad.version;
+    CHECK(!adventure.Load(bad));
+    CHECK(adventure.Save().checksum == checksum);
+
     bad = before;
     bad.checksum ^= 1u;
-
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 以下只破坏状态语义，保留正确的版本和校验和。
-    // 测试非法角色 ID
+    // 以下破坏语义，但保留版本并重算校验和，确保不是“只靠 checksum 挡”。
+    bad = before;
+    bad.state.chapterId = kChapterCount;
+    bad.checksum = RunChecksum(bad.state);
+    CHECK(!adventure.Load(bad));
+    CHECK(adventure.Save().checksum == checksum);
+
     bad = before;
     bad.state.characterId = 255;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试牌组容量越界
     bad = before;
     bad.state.deckCount = kMaxDeck + 1;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试遗物容量越界
     bad = before;
     bad.state.relicCount = kMaxRelics + 1;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试地图容量越界
     bad = before;
     bad.state.nodeCount = kMaxMapNodes + 1;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试后继数量越界
     bad = before;
     bad.state.nodes[0].nextCount = 3;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试非法卡牌 ID
     bad = before;
     bad.state.deck[0] = kCardCount;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试非法地图连接
     bad = before;
     bad.state.nodes[0].next[0] = 255;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 测试非法奖励数量
     bad = before;
     bad.state.reward.count = kMaxRewardChoices + 1;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 血量不能为负
     bad = before;
     bad.state.hp = -1;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 非法遗物 ID
     bad = before;
     bad.state.relics[0] = kRelicCount;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 后继下标虽然有效，但不符合固定拓扑
+    // 后继下标合法，但改动后的边不再与 ChapterDef 蓝图一致。
     bad = before;
     bad.state.nodes[0].next[0] = 7;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 当前节点本身合法，但不能跳过前置节点直接进入第二层战斗
+    // 遭遇被改：即使下标仍在容量内，也必须与蓝图完全相同。
+    bad = before;
+    bad.state.nodes[2].encounter.enemyIds[0] = kEnemyCount;
+    bad.checksum = RunChecksum(bad.state);
+    CHECK(!adventure.Load(bad));
+    CHECK(adventure.Save().checksum == checksum);
+
+    bad = before;
+    bad.state.nodes[8].encounter.enemyCount = 1;
+    bad.checksum = RunChecksum(bad.state);
+    CHECK(!adventure.Load(bad));
+    CHECK(adventure.Save().checksum == checksum);
+
+    // 入口只有 S00：不能跳过前置直接站在 S03。
     bad = before;
     bad.state.currentNode = 3;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 首领尚未击败，不能标为胜利
+    // 首领尚未击败，不能标成胜利。
     bad = before;
     bad.state.outcome = RunOutcome::Victory;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 胜场数必须与已完成的战斗一致
+    // 胜场数必须等于已完成的战斗节点数。
     bad = before;
     bad.state.stats.battlesWon = 1;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 尚未打开宝箱，不能持有宝箱遗物
+    // 尚未开宝箱，不能持有宝箱遗物。
     bad = before;
     bad.state.relics[1] = 1;
     bad.state.relicCount = 2;
-    bad.checksum = core::RunChecksum(bad.state);
-
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!adventure.Load(bad));
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 
-    // 多次非法加载后原冒险状态仍然有效
     CHECK(adventure.IsValid());
     CHECK(adventure.State().currentNode == kNoNode);
-    CHECK(adventure.Save().checksum == before.checksum);
+    CHECK(adventure.Save().checksum == checksum);
 }
 
 void Test_Adventure_SnapshotInvalidSource() {
-    // 测试无效 Adventure 的快照
     Adventure invalid;
     Adventure restored;
-
     CHECK(!restored.Load(invalid.Save()));
     CHECK(!restored.IsValid());
 }
 
 void Test_Adventure_SnapshotReward() {
     Adventure original = Adventure::Create(0, 12345);
-
     CHECK(original.IsValid());
-    if (!original.IsValid()) {
-        return;
-    }
+    if (!original.IsValid()) return;
 
     CHECK(original.EnterNode(0).code == RunCode::Ok);
-
-    // 构造普通战斗胜利结果
     BattleState final{};
-
-    if (!MakeFinalBattleState(
-            original, Outcome::Victory, 30, final)) {
-        return;
-    }
-
+    if (!MakeFinalBattleState(original, Outcome::Victory, 30, final)) return;
     CHECK(original.ApplyBattleResult(final).code == RunCode::Ok);
     CHECK(original.State().reward.pending);
 
-    // 在奖励尚未领取时保存快照
     RunSnapshot snapshot = original.Save();
-
-    // 待选时，候选数量和候选内容都参与校验和。
     Adventure target = original;
     RunSnapshot bad = snapshot;
     bad.state.reward.count = kMaxRewardChoices + 1;
-    bad.checksum = core::RunChecksum(bad.state);
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!target.Load(bad));
     CHECK(target.Save().checksum == snapshot.checksum);
 
     target = original;
     bad = snapshot;
     bad.state.reward.cards[1] = bad.state.reward.cards[0];
-    bad.checksum = core::RunChecksum(bad.state);
+    bad.checksum = RunChecksum(bad.state);
     CHECK(!target.Load(bad));
     CHECK(target.Save().checksum == snapshot.checksum);
 
     Adventure restored;
-
     const bool loaded = restored.Load(snapshot);
-
     CHECK(loaded);
-    if (!loaded) {
-        return;
-    }
+    if (!loaded) return;
 
-    // 检查恢复后的冒险状态
     CHECK(restored.State().hp == 30);
     CHECK(restored.State().currentNode == 0);
     CHECK(restored.State().nodes[0].cleared);
-
-    // 检查奖励状态
     CHECK(restored.State().reward.pending);
     CHECK(restored.State().reward.kind == RewardKind::Card);
     CHECK(restored.State().reward.count == 3);
-
-    // 检查随机状态
-    CHECK(restored.State().rngState ==
-          original.State().rngState);
-
-    // 检查卡牌候选
+    CHECK(restored.State().rngState == original.State().rngState);
     for (std::uint8_t i = 0; i < 3; ++i) {
-        CHECK(restored.State().reward.cards[i] ==
-              original.State().reward.cards[i]);
+        CHECK(restored.State().reward.cards[i] == original.State().reward.cards[i]);
     }
 
-    // 恢复后仍然不能跳过奖励
-    CHECK(restored.EnterNode(2).code == RunCode::NotPending);
-
-    // 原对象和恢复对象执行相同操作
+    // 待选时不能跳过奖励直接走 S00→S01。
+    CHECK(restored.EnterNode(1).code == RunCode::NotPending);
     CHECK(original.ChooseReward(1).code == RunCode::Ok);
     CHECK(restored.ChooseReward(1).code == RunCode::Ok);
-
-    CHECK(original.EnterNode(2).code == RunCode::Ok);
-    CHECK(restored.EnterNode(2).code == RunCode::Ok);
-
-    CHECK(original.ChooseReward(0).code == RunCode::Ok);
-    CHECK(restored.ChooseReward(0).code == RunCode::Ok);
-
-    // 检查恢复后继续发展的确定性
-    CHECK(original.Save().checksum ==
-          restored.Save().checksum);
+    CHECK(original.EnterNode(1).code == RunCode::Ok);
+    CHECK(restored.EnterNode(1).code == RunCode::Ok);
+    CHECK(original.Save().checksum == restored.Save().checksum);
 }
 
 void Test_Adventure_SnapshotRoundtrip() {
     Adventure original = Adventure::Create(0, 12345);
-
     CHECK(original.IsValid());
-    if (!original.IsValid()) {
-        return;
-    }
+    if (!original.IsValid()) return;
 
-    // 保存冒险快照
     RunSnapshot snapshot = original.Save();
-
     CHECK(snapshot.version == kSnapshotVersion);
 
-    // 创建默认无效的冒险对象
     Adventure restored;
-
     CHECK(!restored.IsValid());
-
-    // 加载快照
     const bool loaded = restored.Load(snapshot);
-
     CHECK(loaded);
-    if (!loaded) {
-        return;
-    }
-
+    if (!loaded) return;
     CHECK(restored.IsValid());
 
     const RunState& a = original.State();
     const RunState& b = restored.State();
-
-    // 检查角色属性
+    CHECK(a.chapterId == b.chapterId);
+    CHECK(a.chapterId == 0);
     CHECK(a.characterId == b.characterId);
     CHECK(a.hp == b.hp);
     CHECK(a.maxHp == b.maxHp);
-
-    // 检查牌组和遗物数量
     CHECK(a.deckCount == b.deckCount);
     CHECK(a.relicCount == b.relicCount);
-
-    // 检查牌组内容
     for (std::uint16_t i = 0; i < a.deckCount; ++i) {
         CHECK(a.deck[i] == b.deck[i]);
     }
-
-    // 检查遗物内容
     for (std::uint8_t i = 0; i < a.relicCount; ++i) {
         CHECK(a.relics[i] == b.relics[i]);
     }
-
-    // 检查冒险进度及随机状态
     CHECK(a.currentNode == b.currentNode);
     CHECK(a.nodeCount == b.nodeCount);
     CHECK(a.outcome == b.outcome);
     CHECK(a.rngState == b.rngState);
-
-    // 恢复后再次保存，校验和应一致
+    for (std::uint8_t i = 0; i < a.nodeCount; ++i) {
+        CHECK(a.nodes[i].kind == b.nodes[i].kind);
+        CHECK(a.nodes[i].layer == b.nodes[i].layer);
+        CHECK(a.nodes[i].nextCount == b.nodes[i].nextCount);
+        CHECK(a.nodes[i].cleared == b.nodes[i].cleared);
+        CHECK(a.nodes[i].encounter.enemyCount == b.nodes[i].encounter.enemyCount);
+        for (std::uint8_t j = 0; j < a.nodes[i].nextCount; ++j) {
+            CHECK(a.nodes[i].next[j] == b.nodes[i].next[j]);
+        }
+        for (std::uint8_t j = 0; j < a.nodes[i].encounter.enemyCount; ++j) {
+            CHECK(a.nodes[i].encounter.enemyIds[j] ==
+                  b.nodes[i].encounter.enemyIds[j]);
+        }
+    }
     CHECK(restored.Save().checksum == snapshot.checksum);
 }
 
 void Test_Adventure_FullChapter() {
-    // 使用两个角色及不同地图分支进行测试
+    // 两个角色各走一条完整路线：上支路 0-1-2-5-6-7-8-11-12，
+    // 下支路 0-3-4-5-6-9-10-11-12。每条都 9 节点，只有 1 次宝箱。
     for (std::uint8_t id = 0; id < 2; ++id) {
         Adventure adventure = Adventure::Create(id, 12345);
-
         CHECK(adventure.IsValid());
-        if (!adventure.IsValid()) {
-            continue;
-        }
+        if (!adventure.IsValid()) continue;
 
-        const std::uint16_t starterCount =
-            adventure.State().deckCount;
-
-        // 两条不同的完整章节路径
-        const std::uint8_t path[6] = {
-            id,
-            2,
-            static_cast<std::uint8_t>(3 + id),
-            5,
-            6,
-            7
-        };
-
+        const std::uint8_t* path = id == 0 ? kTopRoute : kBottomRoute;
+        const std::uint16_t starterCount = adventure.State().deckCount;
         std::uint8_t treasureCount = 0;
         std::uint8_t battleCount = 0;
+        std::uint8_t cardRewards = 0;
         bool completed = true;
 
-        for (std::uint8_t i = 0; i < 6; ++i) {
-            const RunResult enter =
-                adventure.EnterNode(path[i]);
-
+        for (std::uint8_t step = 0; step < 9; ++step) {
+            const std::uint8_t nodeIndex = path[step];
+            const std::int16_t hpBefore = adventure.State().hp;
+            const RunResult enter = adventure.EnterNode(nodeIndex);
             CHECK(enter.code == RunCode::Ok);
-
             if (enter.code != RunCode::Ok) {
                 completed = false;
                 break;
             }
 
             const RunState& state = adventure.State();
-            const MapNode& node = state.nodes[path[i]];
+            const MapNode& node = state.nodes[nodeIndex];
+            CHECK(state.currentNode == nodeIndex);
 
-            // 宝箱节点
-            if (node.kind ==
-                static_cast<std::uint8_t>(NodeKind::Treasure)) {
+            if (IsKind(node, NodeKind::Rest)) {
+                const int expected = hpBefore + OneSeventhRecovery(state.maxHp);
+                CHECK(state.hp == (expected > state.maxHp ? state.maxHp : expected));
+                CHECK(state.nodes[nodeIndex].cleared);
+                CHECK(!state.reward.pending);
+                CHECK(adventure.MakeBattleConfig().enemyCount == 0);
+                continue;
+            }
+
+            if (IsKind(node, NodeKind::Treasure)) {
                 CHECK(state.reward.pending);
                 CHECK(state.reward.kind == RewardKind::Relic);
-
-                // 三个宝箱依次提供 3、2、1 件遗物
-                CHECK(state.reward.count == 3 - treasureCount);
-
-                // 最后一件遗物也需要主动选择
-                const RunResult choose = adventure.ChooseReward(0);
-
-                CHECK(choose.code == RunCode::Ok);
-
-                if (choose.code != RunCode::Ok) {
-                    completed = false;
-                    break;
-                }
-
+                CHECK(state.reward.count == 3);
+                CHECK(adventure.ChooseReward(0).code == RunCode::Ok);
                 ++treasureCount;
                 CHECK(state.relicCount == 1 + treasureCount);
+                continue;
+            }
+
+            // 战斗节点：配置必须来自当前节点的遭遇（1 / 2 / 3 个敌人）。
+            const BattleConfig config = adventure.MakeBattleConfig();
+            CHECK(config.playerCount == 1);
+            CHECK(config.enemyCount == node.encounter.enemyCount);
+            CHECK(config.enemyCount >= 1 &&
+                  config.enemyCount <= kMaxEncounterEnemies);
+            for (std::uint8_t e = 0; e < config.enemyCount; ++e) {
+                CHECK(config.enemyIds[e] == node.encounter.enemyIds[e]);
+            }
+
+            BattleState final{};
+            // 除最后 Boss 外，固定以 30 血胜利；到 Boss 时带的是营火后的血量。
+            const std::int16_t hpAfter = IsKind(node, NodeKind::Boss)
+                                             ? state.hp
+                                             : static_cast<std::int16_t>(30);
+            if (!MakeFinalBattleState(adventure, Outcome::Victory, hpAfter, final)) {
+                completed = false;
+                break;
+            }
+            const RunResult apply = adventure.ApplyBattleResult(final);
+            CHECK(apply.code == RunCode::Ok);
+            if (apply.code != RunCode::Ok) {
+                completed = false;
+                break;
+            }
+            ++battleCount;
+
+            if (IsKind(node, NodeKind::Battle)) {
+                CHECK(state.reward.pending);
+                CHECK(state.reward.kind == RewardKind::Card);
+                CHECK(adventure.ChooseReward(0).code == RunCode::Ok);
+                ++cardRewards;
             } else {
-                // 普通战斗或首领战
-                BattleConfig config =
-                    adventure.MakeBattleConfig();
-
-                CHECK(config.enemyCount == 1);
-                CHECK(config.enemyIds[0] == battleCount);
-
-                BattleState final{};
-
-                if (!MakeFinalBattleState(
-                        adventure, Outcome::Victory, 30, final)) {
-                    completed = false;
-                    break;
-                }
-
-                const RunResult apply =
-                    adventure.ApplyBattleResult(final);
-
-                CHECK(apply.code == RunCode::Ok);
-
-                if (apply.code != RunCode::Ok) {
-                    completed = false;
-                    break;
-                }
-
-                ++battleCount;
-
-                // 普通战斗胜利后领取卡牌
-                if (node.kind ==
-                    static_cast<std::uint8_t>(NodeKind::Battle)) {
-                    CHECK(state.reward.pending);
-                    CHECK(state.reward.kind == RewardKind::Card);
-
-                    const RunResult choose =
-                        adventure.ChooseReward(0);
-
-                    CHECK(choose.code == RunCode::Ok);
-
-                    if (choose.code != RunCode::Ok) {
-                        completed = false;
-                        break;
-                    }
-                } else {
-                    // 首领胜利后不再发奖励
-                    CHECK(!state.reward.pending);
-                    CHECK(state.reward.count == 0);
-                    CHECK(state.outcome == RunOutcome::Victory);
-                }
+                CHECK(!state.reward.pending);
+                CHECK(state.reward.count == 0);
+                CHECK(state.outcome == RunOutcome::Victory);
             }
         }
 
         CHECK(completed);
-        if (!completed) {
-            continue;
-        }
+        if (!completed) continue;
 
         const RunState& state = adventure.State();
-
-        // 检查最终冒险结果
         CHECK(state.outcome == RunOutcome::Victory);
-        CHECK(state.currentNode == 7);
-        CHECK(state.hp == 30);
+        CHECK(state.currentNode == 12);
+        CHECK(state.nodes[12].cleared);
+        CHECK(state.hp == 40);  // 上一场30 → 营火回复10 → 首领不再回血
+        CHECK(battleCount == 7);       // 6 场普通/群敌/小Boss + 最终 Boss
+        CHECK(treasureCount == 1);     // 本图只有 S06 一张宝箱
+        CHECK(cardRewards == 6);       // 最终 Boss 不发牌
+        CHECK(state.deckCount == starterCount + 6);
+        CHECK(state.relicCount == 2);  // 1 初始 + 1 宝箱
+        CHECK(state.stats.battlesWon == 7);
+        CHECK(state.stats.roundsPlayed == 21);
 
-        // 三次战斗和三个宝箱
-        CHECK(battleCount == 3);
-        CHECK(treasureCount == 3);
-
-        // 两次卡牌奖励、三次遗物奖励
-        CHECK(state.deckCount == starterCount + 2);
-        CHECK(state.relicCount == 4);
-
-        // 检查最终统计
-        CHECK(state.stats.battlesWon == 3);
-        CHECK(state.stats.roundsPlayed == 9);
-
-        // 检查遗物没有重复
-        for (std::uint8_t i = 0; i < state.relicCount; ++i) {
-            for (std::uint8_t j = i + 1;
-                 j < state.relicCount; ++j) {
-                CHECK(state.relics[i] != state.relics[j]);
-            }
+        for (std::uint8_t i = 0; i < state.nodeCount; ++i) {
+            const bool onPath = std::find(path, path + 9, i) != path + 9;
+            CHECK(state.nodes[i].cleared == onPath);
         }
 
-        // 检查实际经过的所有节点均已完成
-        for (std::uint8_t i = 0; i < 6; ++i) {
-            CHECK(state.nodes[path[i]].cleared);
-        }
-
-        // 通关后禁止继续操作
         CHECK(adventure.EnterNode(0).code == RunCode::RunOver);
         CHECK(adventure.ChooseReward(0).code == RunCode::RunOver);
     }
@@ -544,89 +459,61 @@ void Test_Adventure_FullChapter() {
 
 void Test_Adventure_ChooseRelic() {
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
+    if (!adventure.IsValid()) return;
+
+    // 沿上支路打完前四场，走到 S06 宝箱：S00→S01→S02→S05→S06。
+    const std::uint8_t beforeChest[4] = {0, 1, 2, 5};
+    for (std::uint8_t node : beforeChest) {
+        CHECK(adventure.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(adventure, 30, 0));
     }
+    const std::uint32_t oldRngState = adventure.State().rngState;
 
-    CHECK(adventure.EnterNode(0).code == RunCode::Ok);
-
-    BattleState final{};
-
-    if (!MakeFinalBattleState(
-            adventure, Outcome::Victory, 30, final)) {
-        return;
-    }
-
-    CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
-    CHECK(adventure.ChooseReward(0).code == RunCode::Ok);
-
-    const std::uint32_t oldRngState =
-        adventure.State().rngState;
-
-    // 进入第一个宝箱
-    const RunResult result = adventure.EnterNode(2);
-
+    const RunResult result = adventure.EnterNode(6);
     CHECK(result.code == RunCode::Ok);
-    if (result.code != RunCode::Ok) {
-        return;
-    }
-
+    if (result.code != RunCode::Ok) return;
     const RunState& state = adventure.State();
-
-    CHECK(state.currentNode == 2);
-    CHECK(state.nodes[2].cleared);
-
-    // 检查宝箱奖励
+    CHECK(state.currentNode == 6);
+    CHECK(state.nodes[6].cleared);
     CHECK(state.reward.pending);
     CHECK(state.reward.kind == RewardKind::Relic);
     CHECK(state.reward.count == 3);
-
-    CHECK(state.reward.relics[0] == 1);
-    CHECK(state.reward.relics[1] == 2);
-    CHECK(state.reward.relics[2] == 3);
-
-    // 宝箱不消耗随机数，也不产生战斗
-    CHECK(state.rngState == oldRngState);
+    CHECK(state.rngState != oldRngState);  // 宝箱候选消耗同一个 Rng
+    bool seen[4]{};
+    for (std::uint8_t i = 0; i < 3; ++i) {
+        const RelicId relic = state.reward.relics[i];
+        CHECK(relic >= 1 && relic <= 3);
+        if (relic >= 1 && relic <= 3) {
+            CHECK(!seen[relic]);
+            seen[relic] = true;
+        }
+    }
+    CHECK(seen[1] && seen[2] && seen[3]);  // 三件未拥有宝箱遗物都应进入候选
     CHECK(adventure.MakeBattleConfig().enemyCount == 0);
 
-    // 未领取奖励不能进入下一节点
-    CHECK(adventure.EnterNode(3).code == RunCode::NotPending);
-
+    CHECK(adventure.EnterNode(7).code == RunCode::NotPending);
     const std::uint8_t oldRelicCount = state.relicCount;
     const RelicId selectedRelic = state.reward.relics[1];
-
-    // 非法奖励下标
-    CHECK(adventure.ChooseReward(3).code ==
-          RunCode::IndexOutOfRange);
-
+    const std::uint32_t oldRngState2 = state.rngState;
+    CHECK(adventure.ChooseReward(3).code == RunCode::IndexOutOfRange);
     CHECK(state.relicCount == oldRelicCount);
     CHECK(state.reward.pending);
 
-    // 领取遗物
     CHECK(adventure.ChooseReward(1).code == RunCode::Ok);
-
     CHECK(state.relicCount == oldRelicCount + 1);
     CHECK(state.relics[oldRelicCount] == selectedRelic);
     CHECK(!state.reward.pending);
     CHECK(state.reward.count == 0);
-    CHECK(state.rngState == oldRngState);
-
-    // 不能重复领取
+    CHECK(state.rngState == oldRngState2);
     CHECK(adventure.ChooseReward(1).code == RunCode::NotPending);
 
-    // 不允许跳过第二场战斗
-    CHECK(adventure.EnterNode(5).code == RunCode::NodeNotReachable);
-
-    // 进入第二场战斗
-    CHECK(adventure.EnterNode(3).code == RunCode::Ok);
-
+    // 从 S06 不能跳过 S07/S09 直达 S11。
+    CHECK(adventure.EnterNode(11).code == RunCode::NodeNotReachable);
+    CHECK(adventure.EnterNode(7).code == RunCode::Ok);
     BattleConfig config = adventure.MakeBattleConfig();
-
-    // 检查跨战斗继承
     CHECK(config.enemyCount == 1);
-    CHECK(config.enemyIds[0] == 1);
+    CHECK(config.enemyIds[0] == 0);
     CHECK(config.players[0].hp == 30);
     CHECK(config.players[0].deckCount == state.deckCount);
     CHECK(config.players[0].relicCount == state.relicCount);
@@ -635,34 +522,16 @@ void Test_Adventure_ChooseRelic() {
 
 void Test_Adventure_ChooseCard() {
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
-    // 没有奖励时不能领取
     CHECK(adventure.ChooseReward(0).code == RunCode::NotPending);
-
     CHECK(adventure.EnterNode(0).code == RunCode::Ok);
-
     BattleState final{};
-
-    if (!MakeFinalBattleState(
-            adventure, Outcome::Victory, 30, final)) {
-        return;
-    }
-
-    const RunResult result =
-        adventure.ApplyBattleResult(final);
-
-    CHECK(result.code == RunCode::Ok);
-    if (result.code != RunCode::Ok) {
-        return;
-    }
+    if (!MakeFinalBattleState(adventure, Outcome::Victory, 30, final)) return;
+    CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
 
     const RunState& state = adventure.State();
-
     CHECK(state.reward.pending);
     CHECK(state.reward.kind == RewardKind::Card);
     CHECK(state.reward.count == 3);
@@ -670,58 +539,39 @@ void Test_Adventure_ChooseCard() {
     const std::uint16_t oldDeckCount = state.deckCount;
     const std::uint32_t oldRngState = state.rngState;
     const CardId selectedCard = state.reward.cards[1];
-
-    // 测试非法奖励下标
-    CHECK(adventure.ChooseReward(3).code ==
-          RunCode::IndexOutOfRange);
-
+    CHECK(adventure.ChooseReward(3).code == RunCode::IndexOutOfRange);
     CHECK(state.reward.pending);
     CHECK(state.deckCount == oldDeckCount);
 
-    // 领取第二张候选卡牌
     CHECK(adventure.ChooseReward(1).code == RunCode::Ok);
-
     CHECK(state.deckCount == oldDeckCount + 1);
     CHECK(state.deck[oldDeckCount] == selectedCard);
-
-    // 检查奖励状态清除
     CHECK(!state.reward.pending);
     CHECK(state.reward.count == 0);
-
-    // 领取奖励不消耗随机数
     CHECK(state.rngState == oldRngState);
-
-    // 禁止重复领取
     CHECK(adventure.ChooseReward(1).code == RunCode::NotPending);
 
-    // 领取奖励后允许进入宝箱
-    CHECK(adventure.EnterNode(2).code == RunCode::Ok);
+    // S00 后可以走 S01；奖励界面不再弹第二次。
+    CHECK(adventure.EnterNode(1).code == RunCode::Ok);
 }
 
-// §6.3、§9 第 6 条：只有未满的牌组才发奖励、消耗随机数。
+// §6.3、§9 第 7 条：只有未满的牌组才发奖励、消耗随机数。
 static void CheckDeckLimit(const Adventure& entered, std::uint16_t count) {
     RunSnapshot snapshot = entered.Save();
     CHECK(count <= kMaxDeck && snapshot.state.deckCount <= count);
-    if (count > kMaxDeck || snapshot.state.deckCount > count) {
-        return;
-    }
+    if (count > kMaxDeck || snapshot.state.deckCount > count) return;
     while (snapshot.state.deckCount < count) {
         snapshot.state.deck[snapshot.state.deckCount++] = snapshot.state.deck[0];
     }
-    snapshot.checksum = core::RunChecksum(snapshot.state);
+    snapshot.checksum = RunChecksum(snapshot.state);
 
     Adventure adventure;
     const bool loaded = adventure.Load(snapshot);
     CHECK(loaded);
-    if (!loaded) {
-        return;
-    }
+    if (!loaded) return;
 
     BattleState final{};
-    if (!MakeFinalBattleState(adventure, Outcome::Victory, 30, final)) {
-        return;
-    }
-
+    if (!MakeFinalBattleState(adventure, Outcome::Victory, 30, final)) return;
     CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
     const RunState& state = adventure.State();
     if (count == kMaxDeck) {
@@ -735,34 +585,24 @@ static void CheckDeckLimit(const Adventure& entered, std::uint16_t count) {
         CHECK(adventure.ChooseReward(0).code == RunCode::Ok);
     }
     CHECK(state.deckCount == kMaxDeck);
-    CHECK(adventure.EnterNode(2).code == RunCode::Ok);
+    CHECK(adventure.EnterNode(1).code == RunCode::Ok);
 }
 
 void Test_Adventure_RewardDeterministic() {
     Adventure a = Adventure::Create(0, 12345);
     Adventure b = Adventure::Create(0, 12345);
-
     CHECK(a.IsValid());
     CHECK(b.IsValid());
-
-    if (!a.IsValid() || !b.IsValid()) {
-        return;
-    }
+    if (!a.IsValid() || !b.IsValid()) return;
 
     CHECK(a.EnterNode(0).code == RunCode::Ok);
     CHECK(b.EnterNode(0).code == RunCode::Ok);
-
     BattleState final{};
-
-    if (!MakeFinalBattleState(
-            a, Outcome::Victory, 30, final)) {
-        return;
-    }
+    if (!MakeFinalBattleState(a, Outcome::Victory, 30, final)) return;
 
     CheckDeckLimit(a, kMaxDeck - 1);
     CheckDeckLimit(a, kMaxDeck);
 
-    // 在同一战前状态上只改变战斗结束时的随机态。
     Adventure first = a;
     Adventure second = a;
     BattleState changed = final;
@@ -771,7 +611,6 @@ void Test_Adventure_RewardDeterministic() {
     changed.rngState = 2u;
     CHECK(second.ApplyBattleResult(changed).code == RunCode::Ok);
 
-    // §9 第 6 条：对 8 张卡池做逆向 Fisher–Yates，核对前 3 张及最终随机态。
     const CardId* pool = kCharacters[0].pool;
     const CardId expectedFirst[] = {pool[2], pool[4], pool[5]};
     const CardId expectedSecond[] = {pool[0], pool[6], pool[1]};
@@ -785,67 +624,38 @@ void Test_Adventure_RewardDeterministic() {
     CHECK(first.State().rngState == 0x25B2331Au);
     CHECK(second.State().rngState == 0xE8358359u);
 
-    // 相同战果应推进随机流，且能复现同一组候选。
     const std::uint32_t before = final.rngState;
     CHECK(a.ApplyBattleResult(final).code == RunCode::Ok);
     CHECK(b.ApplyBattleResult(final).code == RunCode::Ok);
     CHECK(a.State().rngState != before);
-
     CHECK(a.State().rngState == b.State().rngState);
     CHECK(a.State().reward.count == 3);
     CHECK(b.State().reward.count == 3);
-
     for (std::uint8_t i = 0; i < 3; ++i) {
-        CHECK(a.State().reward.cards[i] ==
-              b.State().reward.cards[i]);
+        CHECK(a.State().reward.cards[i] == b.State().reward.cards[i]);
     }
 }
 
 void Test_Adventure_InvalidBattleResult() {
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
     BattleState final{};
-
-    // 尚未进入节点时不能结算
-    CHECK(adventure.ApplyBattleResult(final).code ==
-          RunCode::NotPending);
-
+    CHECK(adventure.ApplyBattleResult(final).code == RunCode::NotPending);
     CHECK(adventure.EnterNode(0).code == RunCode::Ok);
 
-    // 构造尚未结束的战斗
-    World world = World::Create(
-        adventure.MakeBattleConfig(),
-        adventure.State().rngState);
-
+    World world = World::Create(adventure.MakeBattleConfig(), adventure.State().rngState);
     CHECK(world.IsValid());
-    if (!world.IsValid()) {
-        return;
-    }
-
+    if (!world.IsValid()) return;
     const RunState before = adventure.State();
+    CHECK(adventure.ApplyBattleResult(world.State()).code == RunCode::NotPending);
 
-    CHECK(adventure.ApplyBattleResult(world.State()).code ==
-          RunCode::NotPending);
-
-    // 构造错误角色身份的战果
-    if (!MakeFinalBattleState(
-            adventure, Outcome::Victory, 30, final)) {
-        return;
-    }
-
+    if (!MakeFinalBattleState(adventure, Outcome::Victory, 30, final)) return;
     final.actors[kPlayerActorBase].characterId = 255;
+    CHECK(adventure.ApplyBattleResult(final).code == RunCode::InternalError);
 
-    CHECK(adventure.ApplyBattleResult(final).code ==
-          RunCode::InternalError);
-
-    // 检查拒绝操作后关键状态不变
     const RunState& after = adventure.State();
-
     CHECK(after.hp == before.hp);
     CHECK(after.currentNode == before.currentNode);
     CHECK(after.rngState == before.rngState);
@@ -858,201 +668,120 @@ void Test_Adventure_InvalidBattleResult() {
 
 void Test_Adventure_BattleDefeat() {
     Adventure adventure = Adventure::Create(1, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
-    CHECK(adventure.EnterNode(1).code == RunCode::Ok);
-
+    CHECK(adventure.EnterNode(0).code == RunCode::Ok);
     BattleState final{};
-
-    if (!MakeFinalBattleState(
-            adventure, Outcome::Defeat, 0, final)) {
-        return;
-    }
-
+    if (!MakeFinalBattleState(adventure, Outcome::Defeat, 0, final)) return;
     CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
 
     const RunState& state = adventure.State();
-
-    // 检查冒险失败状态
     CHECK(state.hp == 0);
     CHECK(state.outcome == RunOutcome::Defeat);
     CHECK(state.stats.battlesWon == 0);
     CHECK(state.stats.roundsPlayed == 3);
     CHECK(state.rngState == final.rngState);
-
-    // 战斗失败不发奖励
     CHECK(!state.reward.pending);
     CHECK(state.reward.count == 0);
-
-    // 冒险结束后不能继续进入节点或结算
     CHECK(adventure.EnterNode(2).code == RunCode::RunOver);
     CHECK(adventure.ApplyBattleResult(final).code == RunCode::RunOver);
-
     CHECK(adventure.MakeBattleConfig().enemyCount == 0);
 }
 
 void Test_Adventure_BattleVictory() {
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
     CHECK(adventure.EnterNode(0).code == RunCode::Ok);
-
-    const std::uint16_t oldDeckCount =
-        adventure.State().deckCount;
-
-    const std::uint8_t oldRelicCount =
-        adventure.State().relicCount;
+    const std::uint16_t oldDeckCount = adventure.State().deckCount;
+    const std::uint8_t oldRelicCount = adventure.State().relicCount;
 
     BattleState final{};
-
-    if (!MakeFinalBattleState(
-            adventure, Outcome::Victory, 30, final)) {
-        return;
-    }
-
-    // 应用战斗结果
+    if (!MakeFinalBattleState(adventure, Outcome::Victory, 30, final)) return;
     CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
 
     const RunState& state = adventure.State();
-
-    // 检查血量及跨战斗数据
     CHECK(state.hp == 30);
     CHECK(state.deckCount == oldDeckCount);
     CHECK(state.relicCount == oldRelicCount);
-
-    // 检查统计及节点状态
     CHECK(state.stats.battlesWon == 1);
     CHECK(state.stats.roundsPlayed == 3);
     CHECK(state.currentNode == 0);
     CHECK(state.nodes[0].cleared);
     CHECK(state.outcome == RunOutcome::Ongoing);
-
-    // 检查卡牌奖励
     CHECK(state.reward.pending);
     CHECK(state.reward.kind == RewardKind::Card);
     CHECK(state.reward.count == 3);
-
-    // 检查奖励候选互不相同
     CHECK(state.reward.cards[0] != state.reward.cards[1]);
     CHECK(state.reward.cards[0] != state.reward.cards[2]);
     CHECK(state.reward.cards[1] != state.reward.cards[2]);
 
-    // 检查候选来自当前角色卡池
     const CharacterDef& character = kCharacters[state.characterId];
-
     for (std::uint8_t i = 0; i < 3; ++i) {
         bool found = false;
-
         for (std::uint8_t j = 0; j < character.poolCount; ++j) {
             if (state.reward.cards[i] == character.pool[j]) {
                 found = true;
                 break;
             }
         }
-
         CHECK(found);
     }
 
-    // 奖励未领取时不能进入下一节点
-    CHECK(adventure.EnterNode(2).code == RunCode::NotPending);
-
-    // 不能重复结算同一场战斗
-    CHECK(adventure.ApplyBattleResult(final).code ==
-          RunCode::NotPending);
-
+    CHECK(adventure.EnterNode(1).code == RunCode::NotPending);
+    CHECK(adventure.ApplyBattleResult(final).code == RunCode::NotPending);
     CHECK(state.stats.battlesWon == 1);
     CHECK(state.stats.roundsPlayed == 3);
 }
 
-// 测试战斗配置生成
 void Test_Adventure_MakeBattleConfig() {
-    // 测试无效冒险对象
     Adventure invalid;
-
     CHECK(invalid.MakeBattleConfig().enemyCount == 0);
 
-    // 测试两个角色和两个初始战斗节点
     for (std::uint8_t id = 0; id < 2; ++id) {
         Adventure adventure = Adventure::Create(id, 12345);
-
         CHECK(adventure.IsValid());
-        if (!adventure.IsValid()) {
-            continue;
-        }
+        if (!adventure.IsValid()) continue;
 
-        // 尚未进入节点时不能生成战斗配置
         CHECK(adventure.MakeBattleConfig().enemyCount == 0);
-
-        // 进入对应的初始战斗节点
-        const RunResult result = adventure.EnterNode(id);
-
+        const RunResult result = adventure.EnterNode(0);
         CHECK(result.code == RunCode::Ok);
-        if (result.code != RunCode::Ok) {
-            continue;
-        }
+        if (result.code != RunCode::Ok) continue;
 
         const RunState& state = adventure.State();
         const std::uint32_t oldRngState = state.rngState;
         const std::uint8_t oldNode = state.currentNode;
-
-        // 生成战斗配置
         BattleConfig config = adventure.MakeBattleConfig();
-
-        // 检查玩家和敌人数量
         CHECK(config.playerCount == 1);
         CHECK(config.enemyCount == 1);
-
-        // 两个初始节点的敌人均为 ID 0
         CHECK(config.enemyIds[0] == 0);
 
         const PlayerSetup& player = config.players[0];
-
-        // 检查角色和血量
         CHECK(player.characterId == state.characterId);
         CHECK(player.hp == state.hp);
-
-        // 检查完整牌组
         CHECK(player.deckCount == state.deckCount);
-
-        if (player.deckCount == state.deckCount &&
-            player.deckCount <= kMaxDeck) {
+        CHECK(player.relicCount == state.relicCount);
+        if (player.deckCount == state.deckCount && player.deckCount <= kMaxDeck) {
             for (std::uint16_t i = 0; i < player.deckCount; ++i) {
                 CHECK(player.deck[i] == state.deck[i]);
             }
         }
-
-        // 检查遗物
-        CHECK(player.relicCount == state.relicCount);
-
-        if (player.relicCount == state.relicCount &&
-            player.relicCount <= kMaxRelics) {
+        if (player.relicCount == state.relicCount && player.relicCount <= kMaxRelics) {
             for (std::uint8_t i = 0; i < player.relicCount; ++i) {
                 CHECK(player.relics[i] == state.relics[i]);
             }
         }
-
-        // 检查生成配置没有改变冒险进度
         CHECK(adventure.State().currentNode == oldNode);
         CHECK(adventure.State().rngState == oldRngState);
         CHECK(!adventure.State().nodes[oldNode].cleared);
         CHECK(!adventure.State().reward.pending);
 
-        // 验证配置能够被 World 正常接受
         World world = World::Create(config, oldRngState);
-
         CHECK(world.IsValid());
-
         if (world.IsValid()) {
             const BattleState& battle = world.State();
-
             CHECK(battle.playerCount == 1);
             CHECK(battle.enemyCount == 1);
             CHECK(battle.actors[0].characterId == player.characterId);
@@ -1062,225 +791,475 @@ void Test_Adventure_MakeBattleConfig() {
     }
 }
 
-// 测试进入节点及初始可达性
 void Test_Adventure_EnterNode() {
-    // 无效冒险对象
     Adventure invalid;
-
     CHECK(invalid.EnterNode(0).code == RunCode::InternalError);
 
-    // 创建合法冒险
     Adventure adventure = Adventure::Create(0, 12345);
-
     CHECK(adventure.IsValid());
-    if (!adventure.IsValid()) {
-        return;
-    }
+    if (!adventure.IsValid()) return;
 
     const std::uint32_t oldRngState = adventure.State().rngState;
-
-    // 越界节点
-    CHECK(adventure.EnterNode(8).code == RunCode::IndexOutOfRange);
+    CHECK(adventure.EnterNode(13).code == RunCode::IndexOutOfRange);
     CHECK(adventure.EnterNode(255).code == RunCode::IndexOutOfRange);
 
-    // 初始状态不能进入节点 2～7
-    for (std::uint8_t i = 2; i < 8; ++i) {
+    // 唯一入口是 S00；其他 12 个节点开局都不可进。
+    for (std::uint8_t i = 1; i < 13; ++i) {
         CHECK(adventure.EnterNode(i).code == RunCode::NodeNotReachable);
         CHECK(adventure.State().currentNode == kNoNode);
     }
 
-    // 合法进入节点 0
     CHECK(adventure.EnterNode(0).code == RunCode::Ok);
     CHECK(adventure.State().currentNode == 0);
     CHECK(!adventure.State().nodes[0].cleared);
     CHECK(!adventure.State().reward.pending);
-
-    // 战斗未完成时不能进入后继节点
-    CHECK(adventure.EnterNode(2).code == RunCode::NodeNotReachable);
-
-    // 不能重复进入当前节点
-    CHECK(adventure.EnterNode(0).code == RunCode::NodeNotReachable);
-
-    // 不能进入另一条起始分支
     CHECK(adventure.EnterNode(1).code == RunCode::NodeNotReachable);
-
-    // 非法操作不得改变当前位置和随机状态
+    CHECK(adventure.EnterNode(3).code == RunCode::NodeNotReachable);
+    CHECK(adventure.EnterNode(0).code == RunCode::NodeNotReachable);
     CHECK(adventure.State().currentNode == 0);
     CHECK(adventure.State().rngState == oldRngState);
     CHECK(!adventure.State().nodes[0].cleared);
-    CHECK(!adventure.State().reward.pending);
 
-    // 测试另一条初始路径
-    Adventure other = Adventure::Create(1, 12345);
-
-    CHECK(other.IsValid());
-    if (!other.IsValid()) {
-        return;
-    }
-
-    CHECK(other.EnterNode(1).code == RunCode::Ok);
-    CHECK(other.State().currentNode == 1);
-    CHECK(!other.State().nodes[1].cleared);
-
-    CHECK(other.EnterNode(2).code == RunCode::NodeNotReachable);
+    // 打完 S00 后才出现两个分叉：复制同一进度，分别能进入上/下支路。
+    Adventure left = adventure;
+    Adventure right = adventure;
+    if (!WinCurrentBattle(left, 30, 0)) return;
+    if (!WinCurrentBattle(right, 30, 0)) return;
+    CHECK(left.EnterNode(1).code == RunCode::Ok);
+    CHECK(left.State().currentNode == 1);
+    CHECK(right.EnterNode(3).code == RunCode::Ok);
+    CHECK(right.State().currentNode == 3);
+    CHECK(left.EnterNode(3).code == RunCode::NodeNotReachable);
+    CHECK(right.EnterNode(1).code == RunCode::NodeNotReachable);
 }
 
 void Test_Adventure_Create() {
-    // 测试两个合法角色的初始化
     CHECK(kCharacterCount >= 2);
-    if (kCharacterCount < 2) {
-        return;
-    }
+    CHECK(kChapterCount == 1);
+    if (kCharacterCount < 2 || kChapterCount != 1) return;
+    CHECK(ValidateChapter(kChapters[0]) == nullptr);
 
     for (std::uint8_t id = 0; id < 2; ++id) {
         Adventure adventure = Adventure::Create(id, 12345);
-
         CHECK(adventure.IsValid());
-        if (!adventure.IsValid()) {
-            continue;
-        }
-
+        if (!adventure.IsValid()) continue;
         const RunState& state = adventure.State();
         const CharacterDef& character = kCharacters[id];
-
-        // 检查角色属性
         CHECK(state.characterId == id);
+        CHECK(state.chapterId == 0);
         CHECK(state.hp == character.maxHp);
         CHECK(state.maxHp == character.maxHp);
-
-        // 检查初始牌组数量
         CHECK(state.deckCount == character.starterCount);
 
-        // 检查洗牌前后的卡牌组成是否一致
         if (state.deckCount == character.starterCount &&
             state.deckCount <= kMaxStarterCards) {
             for (std::uint16_t i = 0; i < kCardCount; ++i) {
                 int expectedCount = 0;
                 int actualCount = 0;
-
                 for (std::uint16_t j = 0; j < state.deckCount; ++j) {
-                    if (character.starterDeck[j] == i) {
-                        ++expectedCount;
-                    }
-                    if (state.deck[j] == i) {
-                        ++actualCount;
-                    }
+                    if (character.starterDeck[j] == i) ++expectedCount;
+                    if (state.deck[j] == i) ++actualCount;
                 }
-
                 CHECK(actualCount == expectedCount);
             }
         }
-
-        // 检查初始遗物
         CHECK(state.relicCount == 1);
         CHECK(state.relics[0] == 0);
-
-        // 检查地图和初始位置
-        CHECK(state.nodeCount == 8);
+        CHECK(state.nodeCount == 13);
         CHECK(state.currentNode == kNoNode);
-
-        // 检查奖励状态
         CHECK(!state.reward.pending);
         CHECK(state.reward.count == 0);
-
-        // 检查冒险结果
         CHECK(state.outcome == RunOutcome::Ongoing);
-
-        // 检查初始统计
         CHECK(state.stats.battlesWon == 0);
         CHECK(state.stats.roundsPlayed == 0);
 
-        // 检查地图拓扑
-        const std::uint8_t expectedNext[8][2] = {
-            {2, kNoNode},
-            {2, kNoNode},
-            {3, 4},
-            {5, kNoNode},
-            {5, kNoNode},
-            {6, kNoNode},
-            {7, kNoNode},
-            {kNoNode, kNoNode}
+        // D1 的拓扑：13 节点、两次菱形分叉、唯一终点 S12。
+        const std::uint8_t expectedNext[13][2] = {
+            {1, 3}, {2, kNoNode}, {5, kNoNode}, {4, kNoNode}, {5, kNoNode},
+            {6, kNoNode}, {7, 9}, {8, kNoNode}, {11, kNoNode}, {10, kNoNode},
+            {11, kNoNode}, {12, kNoNode}, {kNoNode, kNoNode}
         };
-
-        const std::uint8_t expectedNextCount[8] = {
-            1, 1, 2, 1, 1, 1, 1, 0
+        const std::uint8_t expectedNextCount[13] = {2,1,1,1,1,1,2,1,1,1,1,1,0};
+        const std::uint8_t expectedLayer[13] = {0,1,2,1,2,3,4,5,6,5,6,7,8};
+        const NodeKind expectedKind[13] = {
+            NodeKind::Battle, NodeKind::Battle, NodeKind::Battle,
+            NodeKind::Battle, NodeKind::Battle, NodeKind::Battle,
+            NodeKind::Treasure, NodeKind::Battle, NodeKind::Battle,
+            NodeKind::Battle, NodeKind::Battle, NodeKind::Rest, NodeKind::Boss
         };
+        const std::uint8_t expectedEnemyCount[13] = {1,1,2,1,1,1,0,1,3,3,1,0,1};
 
-        const std::uint8_t expectedLayer[8] = {
-            0, 0, 0, 1, 1, 1, 2, 2
-        };
-
-        const NodeKind expectedKind[8] = {
-            NodeKind::Battle,
-            NodeKind::Battle,
-            NodeKind::Treasure,
-            NodeKind::Battle,
-            NodeKind::Battle,
-            NodeKind::Treasure,
-            NodeKind::Treasure,
-            NodeKind::Boss
-        };
-
-        for (std::uint8_t i = 0; i < 8; ++i) {
+        for (std::uint8_t i = 0; i < 13; ++i) {
             const MapNode& node = state.nodes[i];
-
             CHECK(node.layer == expectedLayer[i]);
             CHECK(node.kind == static_cast<std::uint8_t>(expectedKind[i]));
             CHECK(node.nextCount == expectedNextCount[i]);
             CHECK(node.next[0] == expectedNext[i][0]);
             CHECK(node.next[1] == expectedNext[i][1]);
+            CHECK(node.encounter.enemyCount == expectedEnemyCount[i]);
             CHECK(!node.cleared);
         }
+        CHECK(state.nodes[2].encounter.enemyIds[0] == state.nodes[2].encounter.enemyIds[1]);
+        CHECK(state.nodes[8].encounter.enemyIds[0] == 0);
+        CHECK(state.nodes[9].encounter.enemyIds[2] == 0);
+        CHECK(state.nodes[12].encounter.enemyIds[0] == 2);
     }
 
-    // 测试非法角色
     CHECK(!Adventure::Create(kCharacterCount, 12345).IsValid());
     CHECK(!Adventure::Create(255, 12345).IsValid());
 
-    // 测试相同种子的随机确定性
     Adventure a = Adventure::Create(0, 12345);
     Adventure b = Adventure::Create(0, 12345);
-
     CHECK(a.IsValid());
     CHECK(b.IsValid());
-
-    if (!a.IsValid() || !b.IsValid()) {
-        return;
-    }
-
+    if (!a.IsValid() || !b.IsValid()) return;
     CHECK(a.State().rngState == b.State().rngState);
-    CHECK(a.State().deckCount == b.State().deckCount);
-
-    if (a.State().deckCount == b.State().deckCount &&
-        a.State().deckCount <= kMaxDeck) {
-        for (std::uint16_t i = 0; i < a.State().deckCount; ++i) {
-            CHECK(a.State().deck[i] == b.State().deck[i]);
-        }
+    for (std::uint16_t i = 0; i < a.State().deckCount; ++i) {
+        CHECK(a.State().deck[i] == b.State().deck[i]);
     }
-
-    // §9 第 1 条：固定两组种子，既检查牌序差异，也检查洗牌消耗。
     Adventure other = Adventure::Create(0, 54321);
     CHECK(other.IsValid());
     CHECK(a.State().rngState == 0x8CA71E78u);
     CHECK(other.State().rngState == 0x666D1A19u);
 
-    // 种子 12345 对 10 张初始牌的固定排列，用原下标而非卡牌 ID 对照。
     const CardId* starter = kCharacters[0].starterDeck;
     const CardId expected[] = {
         starter[1], starter[8], starter[2], starter[4], starter[7],
         starter[6], starter[5], starter[9], starter[3], starter[0]
     };
     CHECK(std::equal(expected, expected + 10, a.State().deck));
-    CHECK(a.State().deckCount == other.State().deckCount);
-    if (a.State().deckCount == other.State().deckCount &&
-        a.State().deckCount <= kMaxDeck) {
-        CHECK(!std::equal(a.State().deck, a.State().deck + a.State().deckCount,
-                          other.State().deck));
-    }
-
-    // 测试零种子
+    CHECK(!std::equal(a.State().deck, a.State().deck + a.State().deckCount,
+                      other.State().deck));
     Adventure zeroSeed = Adventure::Create(0, 0);
-
     CHECK(zeroSeed.IsValid());
     CHECK(zeroSeed.State().rngState != 0);
+}
+
+void Test_Adventure_BlueprintRules() {
+    const ChapterDef good = kChapters[0];
+    CHECK(ValidateChapter(good) == nullptr);
+    ChapterDef bad{};
+    CHECK(ValidateChapter(bad) != nullptr);
+
+    bad = good; bad.nodeCount = 0; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodeCount = kMaxMapNodes + 1; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.id = kChapterCount; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.name = nullptr; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.entryCount = 0; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.entryCount = kMaxChapterEntries + 1;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.entries[0] = good.nodeCount;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.entryCount = 2; bad.entries[1] = bad.entries[0];
+    CHECK(ValidateChapter(bad) != nullptr);
+
+    bad = good; bad.nodes[0].kind = 255; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[0].nextCount = 3; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[0].next[0] = good.nodeCount;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[0].next[0] = 0; CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[0].next[1] = 1; CHECK(ValidateChapter(bad) != nullptr);
+
+    // 只有唯一 Boss 可以无后继；又必须有且仅有一个 Boss。
+    bad = good; bad.nodes[11].nextCount = 0;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[12].kind = static_cast<std::uint8_t>(NodeKind::Rest);
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[12].nextCount = 1; bad.nodes[12].next[0] = 11;
+    CHECK(ValidateChapter(bad) != nullptr);
+
+    // 不可达节点 / 有环（即使环上也有路到 Boss）都必须拒绝。
+    bad = good; bad.nodeCount = 14; bad.nodes[13] = good.nodes[8];
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good;
+    bad.nodes[11].nextCount = 2;
+    bad.nodes[11].next[0] = 12;
+    bad.nodes[11].next[1] = 1;
+    CHECK(ValidateChapter(bad) != nullptr);
+
+    // 遭遇：战斗节点必须有 1～3 个存在敌人；非战斗节点不能带遭遇。
+    bad = good; bad.nodes[0].encounter.enemyCount = 0;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[0].encounter.enemyCount = kMaxEncounterEnemies + 1;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[0].encounter.enemyIds[0] = kEnemyCount;
+    CHECK(ValidateChapter(bad) != nullptr);
+    bad = good; bad.nodes[6].encounter.enemyCount = 1;
+    bad.nodes[6].encounter.enemyIds[0] = 0;
+    CHECK(ValidateChapter(bad) != nullptr);
+
+    CHECK(ValidateChapter(good) == nullptr);
+}
+
+void Test_Adventure_GroupBattle() {
+    // 上支路 S02：两个相同占位敌人；建局必须得到 1 玩家 + 2 敌人。
+    Adventure two = Adventure::Create(0, 12345);
+    CHECK(two.IsValid());
+    if (!two.IsValid()) return;
+    const std::uint8_t firstTwo[2] = {0, 1};
+    for (std::uint8_t node : firstTwo) {
+        CHECK(two.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(two, 30, 0));
+    }
+    CHECK(two.EnterNode(2).code == RunCode::Ok);
+    BattleConfig config = two.MakeBattleConfig();
+    CHECK(config.playerCount == 1);
+    CHECK(config.enemyCount == 2);
+    CHECK(config.enemyIds[0] == 0 && config.enemyIds[1] == 0);
+    World twoWorld = World::Create(config, two.State().rngState);
+    CHECK(twoWorld.IsValid());
+    if (twoWorld.IsValid()) {
+        CHECK(twoWorld.State().actorCount == 3);
+        CHECK(twoWorld.State().enemyCount == 2);
+    }
+
+    const RunState before = two.State();
+    BattleState final{};
+    if (!MakeFinalBattleState(two, Outcome::Victory, 30, final)) return;
+    BattleState bad = final;
+    bad.actors[kEnemyActorBase + 1].hp = 1;  // 只说胜利但还有一个敌人活着
+    CHECK(two.ApplyBattleResult(bad).code == RunCode::InternalError);
+    bad = final;
+    bad.actors[kEnemyActorBase + 1].enemyId = 1;  // 第二个敌人身份不对
+    CHECK(two.ApplyBattleResult(bad).code == RunCode::InternalError);
+    bad = final;
+    bad.enemyCount = 1;
+    bad.actorCount = 2;  // 不能只交一个敌人的结果
+    CHECK(two.ApplyBattleResult(bad).code == RunCode::InternalError);
+    CHECK(two.State().hp == before.hp);
+    CHECK(two.State().currentNode == before.currentNode);
+    CHECK(!two.State().nodes[2].cleared);
+    CHECK(!two.State().reward.pending);
+
+    CHECK(two.ApplyBattleResult(final).code == RunCode::Ok);
+    CHECK(two.State().nodes[2].cleared);
+    CHECK(two.State().hp == 30);
+    CHECK(two.State().reward.pending);
+
+    // 上支路 S08：三个甲虫占位；建局必须得到 1 玩家 + 3 敌人并通过四槽。
+    Adventure three = Adventure::Create(0, 12345);
+    CHECK(three.IsValid());
+    if (!three.IsValid()) return;
+    const std::uint8_t upToSmallBoss[4] = {0, 1, 2, 5};
+    for (std::uint8_t node : upToSmallBoss) {
+        CHECK(three.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(three, 30, 0));
+    }
+    CHECK(three.EnterNode(6).code == RunCode::Ok);
+    CHECK(three.ChooseReward(0).code == RunCode::Ok);
+    CHECK(three.EnterNode(7).code == RunCode::Ok);
+    CHECK(WinCurrentBattle(three, 30, 0));
+    CHECK(three.EnterNode(8).code == RunCode::Ok);
+    BattleConfig config3 = three.MakeBattleConfig();
+    CHECK(config3.enemyCount == 3);
+    CHECK(config3.enemyIds[0] == 0 && config3.enemyIds[1] == 0 && config3.enemyIds[2] == 0);
+    World threeWorld = World::Create(config3, three.State().rngState);
+    CHECK(threeWorld.IsValid());
+    if (threeWorld.IsValid()) {
+        CHECK(threeWorld.State().actorCount == 4);
+        CHECK(threeWorld.State().enemyCount == 3);
+        for (std::uint8_t i = 0; i < 3; ++i) {
+            CHECK(threeWorld.State().actors[kEnemyActorBase + i].hp > 0);
+        }
+    }
+    BattleState groupFinal{};
+    if (!MakeFinalBattleState(three, Outcome::Victory, 30, groupFinal)) return;
+    CHECK(three.ApplyBattleResult(groupFinal).code == RunCode::Ok);
+    CHECK(three.State().nodes[8].cleared);
+    CHECK(three.State().stats.battlesWon == 6);
+}
+
+void Test_Adventure_RestAndRecovery() {
+    CHECK(OneSeventhRecovery(70) == 10);
+    CHECK(OneSeventhRecovery(69) == 9);
+    CHECK(OneSeventhRecovery(14) == 2);
+    CHECK(OneSeventhRecovery(7) == 1);
+    CHECK(OneSeventhRecovery(6) == 1);
+    CHECK(OneSeventhRecovery(1) == 1);
+    CHECK(OneSeventhRecovery(0) == 0);
+
+    Adventure adventure = Adventure::Create(0, 12345);
+    CHECK(adventure.IsValid());
+    if (!adventure.IsValid()) return;
+    // S00→S01→S02→S05→S06(宝箱)→S07→S08 之后到 S11 营火。
+    const std::uint8_t upToSmallBoss[4] = {0, 1, 2, 5};
+    for (std::uint8_t node : upToSmallBoss) {
+        CHECK(adventure.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(adventure, 30, 0));
+    }
+    CHECK(adventure.EnterNode(6).code == RunCode::Ok);
+    CHECK(adventure.ChooseReward(0).code == RunCode::Ok);
+    CHECK(adventure.EnterNode(7).code == RunCode::Ok);
+    CHECK(WinCurrentBattle(adventure, 30, 0));
+    CHECK(adventure.EnterNode(8).code == RunCode::Ok);
+    CHECK(WinCurrentBattle(adventure, 30, 0));
+
+    const RunSnapshot beforeRest = adventure.Save();
+    CHECK(beforeRest.state.hp == 30);
+    CHECK(beforeRest.state.stats.battlesWon == 6);
+    CHECK(beforeRest.state.currentNode == 8);
+    const std::uint32_t rngBefore = beforeRest.state.rngState;
+
+    RunSnapshot nearFull = beforeRest;
+    nearFull.state.hp = 68;
+    nearFull.checksum = RunChecksum(nearFull.state);
+    Adventure capped;
+    CHECK(capped.Load(nearFull));
+    CHECK(capped.EnterNode(11).code == RunCode::Ok);
+    CHECK(capped.State().hp == 70);  // 68+10 封顶 70
+
+    CHECK(adventure.EnterNode(11).code == RunCode::Ok);
+    const RunState& state = adventure.State();
+    CHECK(state.currentNode == 11);
+    CHECK(state.nodes[11].cleared);
+    CHECK(state.hp == 40);  // 30 + floor(70/7)=10，不升级、不删牌
+    CHECK(!state.reward.pending);
+    CHECK(state.stats.battlesWon == 6);  // 营火不算胜场
+    CHECK(state.rngState == rngBefore);
+    CHECK(adventure.MakeBattleConfig().enemyCount == 0);
+    CHECK(adventure.EnterNode(11).code == RunCode::NodeNotReachable);
+
+    // 营火之后只沿边走到 Boss，配置仍是首领本人。
+    CHECK(adventure.EnterNode(12).code == RunCode::Ok);
+    BattleConfig config = adventure.MakeBattleConfig();
+    CHECK(config.enemyCount == 1);
+    CHECK(config.enemyIds[0] == 2);
+    CHECK(config.players[0].hp == 40);
+}
+
+void Test_Adventure_TreasureDraw() {
+    // 用五件合成的未拥有宝箱遗物模拟 K2 扩充：即使 ID 4、5 排在旧三件之后，
+    // 无放回随机也必须让它们有机会进入前三个候选（旧“按 ID 取前三”会恒为 0 次）。
+    RelicDef relics[6]{};
+    for (RelicId id = 1; id <= 5; ++id) {
+        relics[id - 1].id = id;
+        relics[id - 1].obtain = RelicObtain::Treasure;
+    }
+    relics[5].id = 0;
+    relics[5].obtain = RelicObtain::Initial;
+    const RelicId initial[] = {0};
+
+    std::uint16_t seenCount[6]{};
+    std::uint32_t rngState = 0x12345678u;
+    for (int trial = 0; trial < 400; ++trial) {
+        const std::uint32_t before = rngState;
+        const RewardChoice reward = DrawTreasureReward(
+            relics, 6, initial, 1, rngState);
+        CHECK(reward.kind == RewardKind::Relic);
+        CHECK(reward.pending);
+        CHECK(reward.count == kMaxRewardChoices);
+        CHECK(rngState != before);
+
+        bool seen[6]{};
+        for (std::uint8_t i = 0; i < reward.count; ++i) {
+            const RelicId relic = reward.relics[i];
+            CHECK(relic >= 1 && relic <= 5);
+            if (relic >= 1 && relic <= 5) {
+                CHECK(!seen[relic]);
+                seen[relic] = true;
+                ++seenCount[relic];
+            }
+        }
+    }
+    for (std::uint16_t id = 1; id <= 5; ++id) {
+        CHECK(seenCount[id] > 0);
+    }
+    CHECK(seenCount[4] > 0 && seenCount[5] > 0);
+
+    // 同一 RNG 状态可复现完全相同的候选与后继状态。
+    std::uint32_t firstState = 42u;
+    std::uint32_t secondState = 42u;
+    const RewardChoice first = DrawTreasureReward(
+        relics, 6, initial, 1, firstState);
+    const RewardChoice second = DrawTreasureReward(
+        relics, 6, initial, 1, secondState);
+    CHECK(firstState == secondState);
+    CHECK(first.count == second.count);
+    for (std::uint8_t i = 0; i < first.count; ++i) {
+        CHECK(first.relics[i] == second.relics[i]);
+    }
+
+    // 已拥有的遗物和初始遗物不进入候选。
+    const RelicId owned[] = {0, 2};
+    std::uint32_t ownedState = 7u;
+    const RewardChoice filtered = DrawTreasureReward(
+        relics, 6, owned, 2, ownedState);
+    CHECK(filtered.count == kMaxRewardChoices);
+    for (std::uint8_t i = 0; i < filtered.count; ++i) {
+        CHECK(filtered.relics[i] != 0 && filtered.relics[i] != 2);
+    }
+
+    // 只剩一件时抽取函数照常返回一件；EnterNode 会以 InternalError 拒绝，
+    // 不把残缺候选当成正常宝箱流程。
+    const RelicId almostAll[] = {1, 2, 3, 4};
+    std::uint32_t oneState = 9u;
+    const RewardChoice one = DrawTreasureReward(
+        relics, 6, almostAll, 4, oneState);
+    CHECK(one.count == 1 && one.pending);
+    CHECK(one.relics[0] == 5);
+}
+
+void Test_Adventure_RewardSemantics() {
+    Adventure card = Adventure::Create(0, 12345);
+    CHECK(card.IsValid());
+    if (!card.IsValid()) return;
+    CHECK(card.EnterNode(0).code == RunCode::Ok);
+    BattleState final{};
+    if (!MakeFinalBattleState(card, Outcome::Victory, 30, final)) return;
+    CHECK(card.ApplyBattleResult(final).code == RunCode::Ok);
+    const RunSnapshot cardSnapshot = card.Save();
+    CHECK(cardSnapshot.state.reward.pending);
+    CHECK(cardSnapshot.state.reward.kind == RewardKind::Card);
+
+    auto rejectCard = [&](const RunSnapshot& bad) {
+        RunSnapshot withChecksum = bad;
+        withChecksum.checksum = RunChecksum(withChecksum.state);
+        Adventure target = card;
+        CHECK(!target.Load(withChecksum));
+        CHECK(target.Save().checksum == cardSnapshot.checksum);
+    };
+
+    // 牌组恰好 40 张时不能还挂着待选牌奖励；牌张本身都是合法的职业池牌。
+    RunSnapshot bad = cardSnapshot;
+    const std::uint16_t oldDeckCount = bad.state.deckCount;
+    bad.state.deckCount = kMaxDeck;
+    for (std::uint16_t i = oldDeckCount; i < kMaxDeck; ++i) {
+        bad.state.deck[i] = bad.state.deck[0];
+    }
+    rejectCard(bad);
+
+    // 正常待选牌必须是三张；只有 1 张或 2 张的残缺快照一律拒绝。
+    bad = cardSnapshot;
+    bad.state.reward.count = 1;
+    rejectCard(bad);
+    bad = cardSnapshot;
+    bad.state.reward.count = 2;
+    rejectCard(bad);
+
+    // count 还没清空就声称 pending=false 也不是合法奖励状态。
+    bad = cardSnapshot;
+    bad.state.reward.pending = false;
+    rejectCard(bad);
+
+    // 宝箱同样必须是三选一，只生出一张候选的快照拒绝。
+    Adventure treasure = Adventure::Create(0, 12345);
+    CHECK(treasure.IsValid());
+    if (!treasure.IsValid()) return;
+    const std::uint8_t beforeChest[4] = {0, 1, 2, 5};
+    for (std::uint8_t node : beforeChest) {
+        CHECK(treasure.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(treasure, 30, 0));
+    }
+    CHECK(treasure.EnterNode(6).code == RunCode::Ok);
+    const RunSnapshot treasureSnapshot = treasure.Save();
+    CHECK(treasureSnapshot.state.reward.pending);
+    CHECK(treasureSnapshot.state.reward.kind == RewardKind::Relic);
+    CHECK(treasureSnapshot.state.reward.count == kMaxRewardChoices);
+
+    bad = treasureSnapshot;
+    bad.state.reward.count = 1;
+    bad.checksum = RunChecksum(bad.state);
+    Adventure target = treasure;
+    CHECK(!target.Load(bad));
+    CHECK(target.Save().checksum == treasureSnapshot.checksum);
 }

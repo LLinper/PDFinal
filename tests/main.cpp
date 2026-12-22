@@ -91,6 +91,8 @@ void Test_Adventure_InvalidBattleResult();
 void Test_Adventure_RewardDeterministic();
 void Test_Adventure_ChooseCard();
 void Test_Adventure_ChooseRelic();
+void Test_Adventure_TreasureDraw();
+void Test_Adventure_RewardSemantics();
 void Test_Adventure_FullChapter();
 void Test_Adventure_SnapshotRoundtrip();
 void Test_Adventure_SnapshotReward();
@@ -98,6 +100,9 @@ void Test_Adventure_SnapshotReject();
 void Test_Adventure_SnapshotInvalidSource();
 void Test_Adventure_SnapshotIgnoresSlots();
 void Test_Adventure_Create();
+void Test_Adventure_BlueprintRules();
+void Test_Adventure_GroupBattle();
+void Test_Adventure_RestAndRecovery();
 void Test_Chapter_ClearRun();
 void Test_Chapter_VictoryReachable();
 void Test_Protocol_Header();
@@ -210,6 +215,8 @@ int main(int argc, char** argv) {
         {"adventure:reward-deterministic", Test_Adventure_RewardDeterministic},
         {"adventure:choose-card", Test_Adventure_ChooseCard},
         {"adventure:choose-relic", Test_Adventure_ChooseRelic},
+        {"adventure:treasure-draw", Test_Adventure_TreasureDraw},
+        {"adventure:reward-semantics", Test_Adventure_RewardSemantics},
         {"adventure:full-chapter", Test_Adventure_FullChapter},
         {"adventure:snapshot-roundtrip", Test_Adventure_SnapshotRoundtrip},
         {"adventure:snapshot-reward", Test_Adventure_SnapshotReward},
@@ -217,6 +224,9 @@ int main(int argc, char** argv) {
         {"adventure:snapshot-invalid-source", Test_Adventure_SnapshotInvalidSource},
         {"adventure:snapshot-ignores-slots", Test_Adventure_SnapshotIgnoresSlots},
         {"adventure:create", Test_Adventure_Create},
+        {"adventure:blueprint-rules", Test_Adventure_BlueprintRules},
+        {"adventure:group-battle", Test_Adventure_GroupBattle},
+        {"adventure:rest-recovery", Test_Adventure_RestAndRecovery},
         {"chapter:clear-run", Test_Chapter_ClearRun},
         {"chapter:victory-reachable", Test_Chapter_VictoryReachable},
         {"protocol.header", Test_Protocol_Header},
