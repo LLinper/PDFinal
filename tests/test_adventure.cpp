@@ -479,15 +479,23 @@ void Test_Adventure_ChooseRelic() {
     CHECK(state.reward.pending);
     CHECK(state.reward.kind == RewardKind::Relic);
     CHECK(state.reward.count == 3);
-    CHECK(state.reward.relics[0] == 1);
-    CHECK(state.reward.relics[1] == 2);
-    CHECK(state.reward.relics[2] == 3);
-    CHECK(state.rngState == oldRngState);
+    CHECK(state.rngState != oldRngState);  // 宝箱候选消耗同一个 Rng
+    bool seen[4]{};
+    for (std::uint8_t i = 0; i < 3; ++i) {
+        const RelicId relic = state.reward.relics[i];
+        CHECK(relic >= 1 && relic <= 3);
+        if (relic >= 1 && relic <= 3) {
+            CHECK(!seen[relic]);
+            seen[relic] = true;
+        }
+    }
+    CHECK(seen[1] && seen[2] && seen[3]);  // 三件未拥有宝箱遗物都应进入候选
     CHECK(adventure.MakeBattleConfig().enemyCount == 0);
 
     CHECK(adventure.EnterNode(7).code == RunCode::NotPending);
     const std::uint8_t oldRelicCount = state.relicCount;
     const RelicId selectedRelic = state.reward.relics[1];
+    const std::uint32_t oldRngState2 = state.rngState;
     CHECK(adventure.ChooseReward(3).code == RunCode::IndexOutOfRange);
     CHECK(state.relicCount == oldRelicCount);
     CHECK(state.reward.pending);
@@ -497,7 +505,7 @@ void Test_Adventure_ChooseRelic() {
     CHECK(state.relics[oldRelicCount] == selectedRelic);
     CHECK(!state.reward.pending);
     CHECK(state.reward.count == 0);
-    CHECK(state.rngState == oldRngState);
+    CHECK(state.rngState == oldRngState2);
     CHECK(adventure.ChooseReward(1).code == RunCode::NotPending);
 
     // 从 S06 不能跳过 S07/S09 直达 S11。
@@ -547,7 +555,7 @@ void Test_Adventure_ChooseCard() {
     CHECK(adventure.EnterNode(1).code == RunCode::Ok);
 }
 
-// §6.3、§9 第 6 条：只有未满的牌组才发奖励、消耗随机数。
+// §6.3、§9 第 7 条：只有未满的牌组才发奖励、消耗随机数。
 static void CheckDeckLimit(const Adventure& entered, std::uint16_t count) {
     RunSnapshot snapshot = entered.Save();
     CHECK(count <= kMaxDeck && snapshot.state.deckCount <= count);
@@ -1117,4 +1125,141 @@ void Test_Adventure_RestAndRecovery() {
     CHECK(config.enemyCount == 1);
     CHECK(config.enemyIds[0] == 2);
     CHECK(config.players[0].hp == 40);
+}
+
+void Test_Adventure_TreasureDraw() {
+    // 用五件合成的未拥有宝箱遗物模拟 K2 扩充：即使 ID 4、5 排在旧三件之后，
+    // 无放回随机也必须让它们有机会进入前三个候选（旧“按 ID 取前三”会恒为 0 次）。
+    RelicDef relics[6]{};
+    for (RelicId id = 1; id <= 5; ++id) {
+        relics[id - 1].id = id;
+        relics[id - 1].obtain = RelicObtain::Treasure;
+    }
+    relics[5].id = 0;
+    relics[5].obtain = RelicObtain::Initial;
+    const RelicId initial[] = {0};
+
+    std::uint16_t seenCount[6]{};
+    std::uint32_t rngState = 0x12345678u;
+    for (int trial = 0; trial < 400; ++trial) {
+        const std::uint32_t before = rngState;
+        const RewardChoice reward = DrawTreasureReward(
+            relics, 6, initial, 1, rngState);
+        CHECK(reward.kind == RewardKind::Relic);
+        CHECK(reward.pending);
+        CHECK(reward.count == kMaxRewardChoices);
+        CHECK(rngState != before);
+
+        bool seen[6]{};
+        for (std::uint8_t i = 0; i < reward.count; ++i) {
+            const RelicId relic = reward.relics[i];
+            CHECK(relic >= 1 && relic <= 5);
+            if (relic >= 1 && relic <= 5) {
+                CHECK(!seen[relic]);
+                seen[relic] = true;
+                ++seenCount[relic];
+            }
+        }
+    }
+    for (std::uint16_t id = 1; id <= 5; ++id) {
+        CHECK(seenCount[id] > 0);
+    }
+    CHECK(seenCount[4] > 0 && seenCount[5] > 0);
+
+    // 同一 RNG 状态可复现完全相同的候选与后继状态。
+    std::uint32_t firstState = 42u;
+    std::uint32_t secondState = 42u;
+    const RewardChoice first = DrawTreasureReward(
+        relics, 6, initial, 1, firstState);
+    const RewardChoice second = DrawTreasureReward(
+        relics, 6, initial, 1, secondState);
+    CHECK(firstState == secondState);
+    CHECK(first.count == second.count);
+    for (std::uint8_t i = 0; i < first.count; ++i) {
+        CHECK(first.relics[i] == second.relics[i]);
+    }
+
+    // 已拥有的遗物和初始遗物不进入候选。
+    const RelicId owned[] = {0, 2};
+    std::uint32_t ownedState = 7u;
+    const RewardChoice filtered = DrawTreasureReward(
+        relics, 6, owned, 2, ownedState);
+    CHECK(filtered.count == kMaxRewardChoices);
+    for (std::uint8_t i = 0; i < filtered.count; ++i) {
+        CHECK(filtered.relics[i] != 0 && filtered.relics[i] != 2);
+    }
+
+    // 只剩一件时抽取函数照常返回一件；EnterNode 会以 InternalError 拒绝，
+    // 不把残缺候选当成正常宝箱流程。
+    const RelicId almostAll[] = {1, 2, 3, 4};
+    std::uint32_t oneState = 9u;
+    const RewardChoice one = DrawTreasureReward(
+        relics, 6, almostAll, 4, oneState);
+    CHECK(one.count == 1 && one.pending);
+    CHECK(one.relics[0] == 5);
+}
+
+void Test_Adventure_RewardSemantics() {
+    Adventure card = Adventure::Create(0, 12345);
+    CHECK(card.IsValid());
+    if (!card.IsValid()) return;
+    CHECK(card.EnterNode(0).code == RunCode::Ok);
+    BattleState final{};
+    if (!MakeFinalBattleState(card, Outcome::Victory, 30, final)) return;
+    CHECK(card.ApplyBattleResult(final).code == RunCode::Ok);
+    const RunSnapshot cardSnapshot = card.Save();
+    CHECK(cardSnapshot.state.reward.pending);
+    CHECK(cardSnapshot.state.reward.kind == RewardKind::Card);
+
+    auto rejectCard = [&](const RunSnapshot& bad) {
+        RunSnapshot withChecksum = bad;
+        withChecksum.checksum = RunChecksum(withChecksum.state);
+        Adventure target = card;
+        CHECK(!target.Load(withChecksum));
+        CHECK(target.Save().checksum == cardSnapshot.checksum);
+    };
+
+    // 牌组恰好 40 张时不能还挂着待选牌奖励；牌张本身都是合法的职业池牌。
+    RunSnapshot bad = cardSnapshot;
+    const std::uint16_t oldDeckCount = bad.state.deckCount;
+    bad.state.deckCount = kMaxDeck;
+    for (std::uint16_t i = oldDeckCount; i < kMaxDeck; ++i) {
+        bad.state.deck[i] = bad.state.deck[0];
+    }
+    rejectCard(bad);
+
+    // 正常待选牌必须是三张；只有 1 张或 2 张的残缺快照一律拒绝。
+    bad = cardSnapshot;
+    bad.state.reward.count = 1;
+    rejectCard(bad);
+    bad = cardSnapshot;
+    bad.state.reward.count = 2;
+    rejectCard(bad);
+
+    // count 还没清空就声称 pending=false 也不是合法奖励状态。
+    bad = cardSnapshot;
+    bad.state.reward.pending = false;
+    rejectCard(bad);
+
+    // 宝箱同样必须是三选一，只生出一张候选的快照拒绝。
+    Adventure treasure = Adventure::Create(0, 12345);
+    CHECK(treasure.IsValid());
+    if (!treasure.IsValid()) return;
+    const std::uint8_t beforeChest[4] = {0, 1, 2, 5};
+    for (std::uint8_t node : beforeChest) {
+        CHECK(treasure.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(treasure, 30, 0));
+    }
+    CHECK(treasure.EnterNode(6).code == RunCode::Ok);
+    const RunSnapshot treasureSnapshot = treasure.Save();
+    CHECK(treasureSnapshot.state.reward.pending);
+    CHECK(treasureSnapshot.state.reward.kind == RewardKind::Relic);
+    CHECK(treasureSnapshot.state.reward.count == kMaxRewardChoices);
+
+    bad = treasureSnapshot;
+    bad.state.reward.count = 1;
+    bad.checksum = RunChecksum(bad.state);
+    Adventure target = treasure;
+    CHECK(!target.Load(bad));
+    CHECK(target.Save().checksum == treasureSnapshot.checksum);
 }

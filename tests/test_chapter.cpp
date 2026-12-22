@@ -262,9 +262,9 @@ void Test_Chapter_ClearRun() {
 
 void Test_Chapter_VictoryReachable() {
     // K1 的敌人 ID 还是占位数值，正式平衡归 K2。这里只留一条可复现的胜利链：
-    // 种子13、法师、下支路，固定策略能走到 S12 并打赢当前首领。
+    // 种子5、法师、下支路，固定策略能走到 S12 并打赢当前首领。
     // B 的 K2 换正式表后要重找种子/策略并更新这条验收线。
-    const ChapterResult result = PlayChapter(1, 13u);
+    const ChapterResult result = PlayChapter(1, 5u);
     CHECK(result.finished);
     CHECK(result.outcome == RunOutcome::Victory);
     CHECK(result.battles == 7);

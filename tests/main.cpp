@@ -91,6 +91,8 @@ void Test_Adventure_InvalidBattleResult();
 void Test_Adventure_RewardDeterministic();
 void Test_Adventure_ChooseCard();
 void Test_Adventure_ChooseRelic();
+void Test_Adventure_TreasureDraw();
+void Test_Adventure_RewardSemantics();
 void Test_Adventure_FullChapter();
 void Test_Adventure_SnapshotRoundtrip();
 void Test_Adventure_SnapshotReward();
@@ -213,6 +215,8 @@ int main(int argc, char** argv) {
         {"adventure:reward-deterministic", Test_Adventure_RewardDeterministic},
         {"adventure:choose-card", Test_Adventure_ChooseCard},
         {"adventure:choose-relic", Test_Adventure_ChooseRelic},
+        {"adventure:treasure-draw", Test_Adventure_TreasureDraw},
+        {"adventure:reward-semantics", Test_Adventure_RewardSemantics},
         {"adventure:full-chapter", Test_Adventure_FullChapter},
         {"adventure:snapshot-roundtrip", Test_Adventure_SnapshotRoundtrip},
         {"adventure:snapshot-reward", Test_Adventure_SnapshotReward},

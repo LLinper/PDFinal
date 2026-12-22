@@ -45,6 +45,57 @@ bool IsCombatKind(const std::uint8_t kind) {
            kind == static_cast<std::uint8_t>(NodeKind::Boss);
 }
 
+RewardChoice DrawTreasureReward(const RelicDef* relics,
+                                std::uint16_t relicCount,
+                                const RelicId* owned,
+                                std::uint8_t ownedCount,
+                                std::uint32_t& rngState) {
+    RewardChoice reward{};
+    reward.kind = RewardKind::Relic;
+    if (relics == nullptr || owned == nullptr ||
+        relicCount > kMaxRelicDefs) {
+        return reward;
+    }
+
+    // 先筛出全部合法候选，再洗牌；不按遗物 ID 截断，后加入的内容也有机会出现。
+    RelicId candidates[kMaxRelicDefs]{};
+    std::uint8_t candidateCount = 0;
+    for (std::uint16_t i = 0; i < relicCount; ++i) {
+        const RelicDef& relic = relics[i];
+        if (relic.obtain != RelicObtain::Treasure) continue;
+
+        bool excluded = false;
+        for (std::uint8_t j = 0; j < ownedCount && j < kMaxRelics; ++j) {
+            if (owned[j] == relic.id) {
+                excluded = true;
+                break;
+            }
+        }
+        for (std::uint8_t j = 0; j < candidateCount && !excluded; ++j) {
+            if (candidates[j] == relic.id) excluded = true;
+        }
+        if (!excluded) candidates[candidateCount++] = relic.id;
+    }
+
+    Rng rng{rngState};
+    for (std::uint8_t i = candidateCount; i > 1; --i) {
+        const std::uint8_t j =
+            static_cast<std::uint8_t>(rng.Range(i));
+        const RelicId temp = candidates[i - 1];
+        candidates[i - 1] = candidates[j];
+        candidates[j] = temp;
+    }
+    rngState = rng.state;
+
+    for (std::uint8_t i = 0;
+         i < candidateCount && i < kMaxRewardChoices;
+         ++i) {
+        reward.relics[reward.count++] = candidates[i];
+    }
+    reward.pending = reward.count > 0;
+    return reward;
+}
+
 const char* ValidateChapter(const ChapterDef& chapter) {
     if (chapter.id >= kChapterCount) return "Invalid chapter id.";
     if (chapter.nodeCount == 0 || chapter.nodeCount > kMaxMapNodes) {
@@ -481,7 +532,7 @@ static bool ValidateRunState(const RunState& state) {
 
     // 10. 奖励状态
     if (state.reward.pending) {
-        if (state.reward.count == 0 ||
+        if (state.reward.count != kMaxRewardChoices ||
             state.currentNode == kNoNode ||
             state.outcome != RunOutcome::Ongoing) {
             return false;
@@ -489,7 +540,11 @@ static bool ValidateRunState(const RunState& state) {
         const MapNode& node = state.nodes[state.currentNode];
         if (!node.cleared) return false;
         if (state.reward.kind == RewardKind::Card) {
-            if (node.kind != static_cast<std::uint8_t>(NodeKind::Battle)) {
+            // 牌组满 40 时 ApplyBattleResult 不发奖励；正常状态不应再有待选牌。
+            // 有奖励也必须是完整的三选一，不能是职业池只生出一张的残缺快照。
+            if (node.kind != static_cast<std::uint8_t>(NodeKind::Battle) ||
+                state.deckCount >= kMaxDeck ||
+                character.poolCount < kMaxRewardChoices) {
                 return false;
             }
             for (std::uint8_t i = 0; i < state.reward.count; ++i) {
@@ -509,6 +564,7 @@ static bool ValidateRunState(const RunState& state) {
             }
         } else if (state.reward.kind == RewardKind::Relic) {
             if (node.kind != static_cast<std::uint8_t>(NodeKind::Treasure) ||
+                state.reward.count != kMaxRewardChoices ||
                 state.relicCount >= kMaxRelics) {
                 return false;
             }
@@ -676,44 +732,15 @@ RunResult Adventure::EnterNode(std::uint8_t nodeIndex) {
 
     MapNode& node = state_.nodes[nodeIndex];
 
-    // 进入宝箱节点时生成遗物候选
+    // 进入宝箱节点时生成遗物候选；D1 要求每张宝箱对每名玩家都有 3 个合法候选。
     if (node.kind == static_cast<std::uint8_t>(NodeKind::Treasure)) {
-        RewardChoice reward{};
-        reward.kind = RewardKind::Relic;
-
-        // 按遗物 ID 顺序遍历内容表
-        for (std::uint16_t i = 0; i < kRelicCount; ++i) {
-            if (reward.count >= kMaxRewardChoices) {
-                break;
-            }
-
-            // 只允许宝箱来源的遗物
-            if (kRelics[i].obtain != RelicObtain::Treasure) {
-                continue;
-            }
-
-            // 检查玩家是否已经拥有该遗物
-            bool owned = false;
-
-            for (std::uint8_t j = 0; j < state_.relicCount; ++j) {
-                if (state_.relics[j] == kRelics[i].id) {
-                    owned = true;
-                    break;
-                }
-            }
-
-            // 未拥有的遗物加入候选
-            if (!owned) {
-                reward.relics[reward.count++] = kRelics[i].id;
-            }
-        }
-
-        // 宝箱没有可选遗物时视为状态异常
-        if (reward.count == 0) {
+        std::uint32_t rngState = state_.rngState;
+        const RewardChoice reward = DrawTreasureReward(
+            kRelics, kRelicCount, state_.relics, state_.relicCount, rngState);
+        if (reward.count != kMaxRewardChoices) {
             return {RunCode::InternalError};
         }
-
-        reward.pending = true;
+        state_.rngState = rngState;
         state_.reward = reward;
         node.cleared = true;
     }
@@ -919,7 +946,7 @@ RunResult Adventure::ApplyBattleResult(const BattleState& final) {
         const CharacterDef& character =
             kCharacters[state_.characterId];
 
-        if (character.poolCount == 0 ||
+        if (character.poolCount < kMaxRewardChoices ||
             character.poolCount > kMaxPoolCards) {
             return {RunCode::InternalError};
         }
@@ -931,7 +958,7 @@ RunResult Adventure::ApplyBattleResult(const BattleState& final) {
             pool[i] = character.pool[i];
         }
 
-        // §9 第 6 条：从战斗结束时的随机态继续，用 Fisher–Yates 洗牌。
+        // §9 第 7 条：从战斗结束时的随机态继续，用 Fisher–Yates 洗牌。
         for (std::uint8_t i = character.poolCount; i > 1; --i) {
             const std::uint8_t j =
                 static_cast<std::uint8_t>(rng.Range(i));
@@ -1000,9 +1027,8 @@ RunResult Adventure::ChooseReward(std::uint8_t index) {
         return {RunCode::NotPending};
     }
 
-    // 检查候选数量是否合法
-    if (state_.reward.count == 0 ||
-        state_.reward.count > kMaxRewardChoices) {
+    // v0.2 的待选奖励固定三选一；不存在 1～2 个候选的正常流程。
+    if (state_.reward.count != kMaxRewardChoices) {
         return {RunCode::InternalError};
     }
 
@@ -1015,16 +1041,13 @@ RunResult Adventure::ChooseReward(std::uint8_t index) {
     if (state_.reward.kind == RewardKind::Card) {
         const CardId card = state_.reward.cards[index];
 
-        // 检查卡牌 ID 和牌组容量
+        // 牌组已满时不会生成待选牌奖励；不存在从满牌组状态“领取但不追加”的路径。
         if (card >= kCardCount ||
-            state_.deckCount > kMaxDeck) {
+            state_.deckCount >= kMaxDeck) {
             return {RunCode::InternalError};
         }
 
-        // 牌组未满时追加卡牌
-        if (state_.deckCount < kMaxDeck) {
-            state_.deck[state_.deckCount++] = card;
-        }
+        state_.deck[state_.deckCount++] = card;
     } else if (state_.reward.kind == RewardKind::Relic) {
         // 领取遗物奖励
         const RelicId relic = state_.reward.relics[index];

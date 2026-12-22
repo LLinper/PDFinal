@@ -19,7 +19,7 @@ $LASTEXITCODE
 当前完整口径（Debug、Release 相同）：
 
 ```text
-Tests: 114 run, 0 placeholders, 4146 checks, 0 failed checks
+Tests: 116 run, 0 placeholders, 8212 checks, 0 failed checks
 ```
 
 正常退出码为 0；失败时 runner 逐条打印 `FAIL 文件:行号 表达式`，退出码等于失败断言数。`0 placeholders` 是硬要求：某个用例没有执行任何 `CHECK` 时也会单独打印 `PLACEHOLDER 名字`。
