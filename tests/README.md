@@ -19,7 +19,7 @@ $LASTEXITCODE
 当前完整口径（Debug、Release 相同）：
 
 ```text
-Tests: 120 run, 0 placeholders, 8305 checks, 0 failed checks
+Tests: 122 run, 0 placeholders, 8386 checks, 0 failed checks
 ```
 
 正常退出码为 0；失败时 runner 逐条打印 `FAIL 文件:行号 表达式`，退出码等于失败断言数。`0 placeholders` 是硬要求：某个用例没有执行任何 `CHECK` 时也会单独打印 `PLACEHOLDER 名字`。
@@ -36,7 +36,7 @@ runner 只依赖标准库：`CHECK(condition)` 记录表达式、文件、行号
 |---|---|
 | `test_turn.cpp`、`test_effects.cpp`、`test_poison.cpp`、`test_damage.cpp`、`test_deck.cpp` | 回合与阶段、出牌结算、伤害八步、预览与卡面、护盾/状态、抽牌与洗牌、遗物时机 |
 | `test_snapshot.cpp`、`test_content.cpp` | 战斗快照往返/拒绝、内容表约束 |
-| `test_adventure.cpp`、`test_chapter.cpp` | 冒险节点、战斗回写、选牌/宝箱、整章真打与胜利可达 |
+| `test_adventure.cpp`、`test_chapter.cpp` | 冒险节点、战斗回写、选牌/跳过/宝箱、整章真打与胜利可达 |
 | `test_reward.cpp` | 公开的卡牌/遗物候选生成、双人 0→1 RNG 顺序、满牌组跳过与失败原子性 |
 | `test_protocol.cpp`、`test_protocol_messages.cpp`、`test_lan_session.cpp`、`test_lan_battle.cpp` | 帧编解码、握手/请求字段、本机会话与主客确定性 |
 

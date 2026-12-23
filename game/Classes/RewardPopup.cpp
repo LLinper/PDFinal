@@ -64,8 +64,9 @@ Label* Text(Node& parent, const std::string& text, float size, Vec2 at) {
 
 class RewardPopup final : public Node {
 public:
-    explicit RewardPopup(std::function<void(std::uint8_t)> onPick)
-        : onPick_(std::move(onPick)) {}
+    RewardPopup(std::function<void(std::uint8_t)> onPick,
+                std::function<void()> onSkip)
+        : onPick_(std::move(onPick)), onSkip_(std::move(onSkip)) {}
 
     bool Init(const core::RewardChoice& reward) {
         if (!Node::init()) return false;
@@ -77,9 +78,14 @@ public:
         auto* shade = LayerColor::create({5, 8, 16, 225}, size.width, size.height);
         shade->setPosition(origin);
         addChild(shade);
-        Text(*this, reward.kind == core::RewardKind::Card ? "战斗奖励 · 选一张牌"
-                                                        : "宝箱 · 选一件遗物", 28, center + Vec2{0, 180});
-        Text(*this, "点击确认    /    A、D 移动    /    Enter 确认", 17, center + Vec2{0, -166});
+        const bool canSkip = static_cast<bool>(onSkip_);
+        Text(*this, reward.kind == core::RewardKind::Card
+                        ? (canSkip ? "战斗奖励 · 选一张牌或跳过" : "战斗奖励 · 选一张牌")
+                        : (canSkip ? "宝箱 · 选一件遗物或跳过" : "宝箱 · 选一件遗物"),
+             28, center + Vec2{0, 180});
+        Text(*this, canSkip ? "A、D 移动    /    Enter 确认    /    X 跳过"
+                            : "点击确认    /    A、D 移动    /    Enter 确认",
+             17, center + Vec2{0, -166});
         for (std::uint8_t i = 0; i < count_; ++i) {
             const float x = center.x + (i - (count_ - 1) / 2.0f) * 220;
             bounds_[i] = {x - 102, center.y - 103, 204, 238};
@@ -87,6 +93,14 @@ public:
             cards_[i]->setPosition(bounds_[i].origin);
             addChild(cards_[i]);
             DrawRewardDetails(*this,reward,i,x,center.y);
+        }
+        if (canSkip) {
+            skipBounds_ = {center.x - 82, center.y - 244, 164, 40};
+            auto* button = LayerColor::create({70, 43, 35, 255},
+                                              skipBounds_.size.width, skipBounds_.size.height);
+            button->setPosition(skipBounds_.origin);
+            addChild(button);
+            Text(*this, "跳过奖励  X", 18, {skipBounds_.getMidX(), skipBounds_.getMidY()});
         }
         Focus(0);
         return true;
@@ -107,18 +121,30 @@ public:
             case Key::KEY_ENTER: case Key::KEY_F:
                 Pick(index_);
                 break;
+            case Key::KEY_X:
+                Skip();
+                break;
             default: break;
             }
         };
         auto* touch = EventListenerTouchOneByOne::create();
         touch->setSwallowTouches(true);
         touch->onTouchBegan = [this](Touch* touchPoint, Event*) {
-            pressed_ = Hit(convertToNodeSpace(touchPoint->getLocation()));
+            const auto point = convertToNodeSpace(touchPoint->getLocation());
+            skipPressed_ = skipEnabled() && skipBounds_.containsPoint(point);
+            pressed_ = skipPressed_ ? -1 : Hit(point);
             if (pressed_ >= 0) Focus(pressed_);
             return true;
         };
         touch->onTouchEnded = [this](Touch* touchPoint, Event*) {
-            const auto at = Hit(convertToNodeSpace(touchPoint->getLocation()));
+            const auto point = convertToNodeSpace(touchPoint->getLocation());
+            if (skipPressed_ && skipEnabled() && skipBounds_.containsPoint(point)) {
+                skipPressed_ = false;
+                Skip();
+                return;
+            }
+            skipPressed_ = false;
+            const auto at = Hit(point);
             if (at >= 0 && at == pressed_) Pick(at);
         };
         auto* mouse = EventListenerMouse::create();
@@ -156,13 +182,26 @@ private:
         onPick_(static_cast<std::uint8_t>(index));
     }
 
+    bool skipEnabled() const {
+        return static_cast<bool>(onSkip_);
+    }
+
+    void Skip() {
+        if (picked_ || !onSkip_) return;
+        picked_ = true;
+        onSkip_();
+    }
+
     std::function<void(std::uint8_t)> onPick_;
+    std::function<void()> onSkip_;
     std::array<LayerColor*, core::kMaxRewardChoices> cards_{};
     std::array<Rect, core::kMaxRewardChoices> bounds_{};
     std::array<EventListener*, 3> listeners_{};
+    Rect skipBounds_{};
     int count_ = 0;
     int index_ = 0;
     int pressed_ = -1;
+    bool skipPressed_ = false;
     bool picked_ = false;
 };
 }  // namespace
@@ -189,7 +228,8 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
 }
 
 cocos2d::Node* CreateRewardPopup(const core::RewardChoice& reward,
-                                 const std::function<void(std::uint8_t)>& onPick) {
+                                 const std::function<void(std::uint8_t)>& onPick,
+                                 const std::function<void()>& onSkip) {
     if (!onPick || !reward.pending || reward.count == 0 || reward.count > core::kMaxRewardChoices ||
         (reward.kind != core::RewardKind::Card && reward.kind != core::RewardKind::Relic)) {
         return nullptr;
@@ -198,7 +238,7 @@ cocos2d::Node* CreateRewardPopup(const core::RewardChoice& reward,
         if (reward.kind == core::RewardKind::Card && reward.cards[i] >= core::kCardCount) return nullptr;
         if (reward.kind == core::RewardKind::Relic && reward.relics[i] >= core::kRelicCount) return nullptr;
     }
-    auto* popup = new RewardPopup(onPick);
+    auto* popup = new RewardPopup(onPick, onSkip);
     if (!popup->Init(reward)) {
         delete popup;
         return nullptr;
