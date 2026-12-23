@@ -13,7 +13,7 @@ namespace {
 using namespace cocos2d;
 using namespace net;
 using std::to_string;
-constexpr auto font = "fonts/NotoSansSC-Regular.otf";
+constexpr auto font = art::kDisplayFont;
 
 void Caption(Node& layer, const std::string& text, Vec2 point, int size) {
     auto* label = Label::createWithTTF(text,font,static_cast<float>(size));
@@ -43,11 +43,19 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         return nullptr;
     const auto& self = state.members[me];
     auto* layer = LayerColor::create({17,12,18,238},960,600);
+    art::Backdrop(*layer,art::kMap);
+    art::Panel(*layer,{480,300},{960,600},{19,10,13,145});
+    if (state.node == 5 || state.node == 2) {
+        const char* icon = state.node == 5 ? "art/ICON-fire.png" :
+                           state.stage == Stage::Ready ? "art/ICON-open.png" : "art/ICON-chest.png";
+        art::Place(*layer,icon,{311,544},{58,58});
+    }
     auto* menu = Menu::create();
     menu->setPosition(Vec2::ZERO);
     layer->addChild(menu,1);
     auto button = [&](const std::string& id, const std::string& text, Vec2 at, float width,
                       const ccMenuCallback& callback) {
+        art::Panel(*layer, at, {width+3,53}, {191,144,73,255});
         art::Panel(*layer, at, {width,50}, {108,57,33,255});
         auto* label = Label::createWithTTF(text,font,20);
         label->setTextColor(Color4B(art::kFocus));
@@ -93,7 +101,8 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
             if (chest ? offer.relics[i] >= core::kRelicCount : offer.cards[i] >= core::kCardCount)
                 return nullptr;
             const float x = 230.f+250*i;
-            art::Panel(*layer,{x,313},{235,212},{39,48,62,255});
+            art::Panel(*layer,{x,313},{237,214},{175,125,69,255});
+            art::Panel(*layer,{x,313},{233,210},{40,23,24,246});
             DrawRewardDetails(*layer,offer,i,x,305);
             button("pick"+to_string(i),"选择  "+to_string(i+1),{x,177},212,
                    [submit,node,i](Ref*) { submit({node,ChapterAction::Choose,i}); });

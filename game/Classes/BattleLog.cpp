@@ -6,7 +6,7 @@
 namespace game {
 namespace {
 using namespace cocos2d;
-constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+constexpr auto kFont = "fonts/zw-ZCOOLXiaoWei-Regular.ttf";
 constexpr std::size_t kRows = 10;
 constexpr std::size_t kHistory = 80;
 }
@@ -29,7 +29,7 @@ bool BattleLog::init() {
     body_->setAnchorPoint({0, 1});
     body_->setPosition(center + Vec2{-278, 130});
     addChild(body_);
-    auto* guide = Label::createWithTTF("↑ / ↓ 浏览    ·    L 或 Esc 关闭", kFont, 16);
+    auto* guide = Label::createWithTTF("上下键浏览    /    L 或 Esc 关闭", kFont, 16);
     guide->setPosition(center - Vec2{0, 184});
     addChild(guide);
     return true;

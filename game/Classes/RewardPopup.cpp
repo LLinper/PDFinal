@@ -1,4 +1,5 @@
 #include "RewardPopup.h"
+#include "DemoArt.h"
 
 #include <array>
 #include <string>
@@ -12,7 +13,7 @@ namespace game {
 namespace {
 using namespace cocos2d;
 using Key = EventKeyboard::KeyCode;
-constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+constexpr auto kFont = art::kDisplayFont;
 
 const char* TargetText(core::TargetKind target) {
     switch (target) {
@@ -31,9 +32,9 @@ std::string EffectText(const core::EffectDef& effect) {
     const auto basis = effect.kind == core::DamageKind::Magic ? "施放者魔法攻击力的" : "施放者物理攻击力的";
     const auto value = effect.pct ? basis + std::to_string(effect.pct) + "%" : amount + " 点";
     switch (effect.verb) {
-    case core::EffectVerb::Damage: return target + " · 基础伤害\n" + value;
-    case core::EffectVerb::Shield: return target + " · 获得护盾\n" + value;
-    case core::EffectVerb::Heal: return target + " · 低于半血时\n基础回复 " + value + "生命";
+    case core::EffectVerb::Damage: return target + " / 基础伤害\n" + value;
+    case core::EffectVerb::Shield: return target + " / 获得护盾\n" + value;
+    case core::EffectVerb::Heal: return target + " / 低于半血时\n基础回复 " + value + "生命";
     case core::EffectVerb::Draw: return target + " 抽 " + amount + " 张牌";
     case core::EffectVerb::Energy: return target + " 获得 " + value + "能量";
     case core::EffectVerb::Poison: return target + " 中毒 " + amount + " 层";
@@ -57,6 +58,7 @@ const char* TimingText(core::RelicTiming timing) {
 Label* Text(Node& parent, const std::string& text, float size, Vec2 at) {
     auto* label = Label::createWithTTF(text, kFont, size);
     label->setAlignment(TextHAlignment::CENTER);
+    label->setTextColor(size >= 22 ? Color4B(art::kFocus) : Color4B(250,235,213,255));
     label->setPosition(at);
     parent.addChild(label);
     return label;
@@ -78,10 +80,12 @@ public:
         auto* shade = LayerColor::create({5, 8, 16, 225}, size.width, size.height);
         shade->setPosition(origin);
         addChild(shade);
+        if (reward.kind == core::RewardKind::Relic)
+            art::Place(*this,"art/ICON-open.png",center+Vec2{-210,180},{64,64});
         const bool canSkip = static_cast<bool>(onSkip_);
         Text(*this, reward.kind == core::RewardKind::Card
-                        ? (canSkip ? "战斗奖励 · 选一张牌或跳过" : "战斗奖励 · 选一张牌")
-                        : (canSkip ? "宝箱 · 选一件遗物或跳过" : "宝箱 · 选一件遗物"),
+                        ? (canSkip ? "战斗奖励 / 选一张牌或跳过" : "战斗奖励 / 选一张牌")
+                        : (canSkip ? "宝箱 / 选一件遗物或跳过" : "宝箱 / 选一件遗物"),
              28, center + Vec2{0, 180});
         Text(*this, canSkip ? "A、D 移动    /    Enter 确认    /    X 跳过"
                             : "点击确认    /    A、D 移动    /    Enter 确认",
@@ -89,7 +93,8 @@ public:
         for (std::uint8_t i = 0; i < count_; ++i) {
             const float x = center.x + (i - (count_ - 1) / 2.0f) * 220;
             bounds_[i] = {x - 102, center.y - 103, 204, 238};
-            cards_[i] = LayerColor::create({39, 48, 62, 255}, 204, 238);
+            art::Panel(*this,{x,center.y+16},{208,242},{175,125,69,255});
+            cards_[i] = LayerColor::create({39, 24, 26, 255}, 204, 238);
             cards_[i]->setPosition(bounds_[i].origin);
             addChild(cards_[i]);
             DrawRewardDetails(*this,reward,i,x,center.y);
@@ -171,9 +176,9 @@ private:
     }
 
     void Focus(int index) {
-        cards_[index_]->setColor({39, 48, 62});
+        cards_[index_]->setColor({39, 24, 26});
         index_ = index;
-        cards_[index_]->setColor({99, 81, 57});
+        cards_[index_]->setColor({101, 54, 36});
     }
 
     void Pick(int index) {
@@ -210,8 +215,9 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
                        std::uint8_t i, float x, float y) {
     if (reward.kind == core::RewardKind::Card) {
         const auto& card = core::kCards[reward.cards[i]];
-        Text(parent, card.name, 25, {x, y + 95});
-        Text(parent, std::to_string(card.cost) + " 能量", 18, {x, y + 53});
+        const bool illustrated = art::Icon(parent,false,card.id,{x-68,y+76},54) != nullptr;
+        Text(parent, card.name, 24, {x + (illustrated ? 17 : 0), y + 91});
+        Text(parent, std::to_string(card.cost) + " 能量", 18, {x + (illustrated ? 17 : 0), y + 56});
         for (std::uint8_t j = 0; j < card.effectCount; ++j) {
             Text(parent, EffectText(card.effects[j]), 15, {x, y + 15 - j * 44.0f});
         }
@@ -221,9 +227,10 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
         }
     } else {
         const auto& relic = core::kRelics[reward.relics[i]];
-        Text(parent, relic.name, 25, {x, y + 95});
-        Text(parent, TimingText(relic.timing), 18, {x, y + 53});
-        Text(parent, EffectText(relic.effect), 16, {x, y + 6});
+        art::Icon(parent,true,relic.id,{x,y+67},77);
+        Text(parent, relic.name, 24, {x, y + 10});
+        Text(parent, TimingText(relic.timing), 17, {x, y - 22});
+        Text(parent, EffectText(relic.effect), 15, {x, y - 62});
     }
 }
 

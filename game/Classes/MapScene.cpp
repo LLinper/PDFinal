@@ -74,23 +74,29 @@ std::vector<Index> Choices(const core::RunState& run) {
     return result;
 }
 
-std::string Title(const core::MapNode& node) {
+const char* Badge(const core::MapNode& node) {
     switch (static_cast<core::NodeKind>(node.kind)) {
-    case core::NodeKind::Battle:
-        return node.encounter.enemyCount > 1 ?
-            "群敌 ×" + std::to_string(node.encounter.enemyCount) : "战斗";
-    case core::NodeKind::Treasure: return "宝箱";
-    case core::NodeKind::Boss: return "首领";
-    case core::NodeKind::Rest: return "营火";
+    case core::NodeKind::Treasure: return node.cleared ? "art/NODE-opened.png" : "art/NODE-treasure.png";
+    case core::NodeKind::Rest: return "art/NODE-camp.png";
+    case core::NodeKind::Boss: return "art/NODE-boss.png";
+    default: break;
     }
-    return "未知";
+    if (!node.encounter.enemyCount) return nullptr;
+    switch (node.encounter.enemyIds[0]) {
+    case 0: return "art/NODE-bandit.png";
+    case 1: return "art/NODE-iron.png";
+    case 3: case 4: return "art/NODE-mage.png";
+    case 5: return "art/NODE-beetle.png";
+    case 6: return "art/NODE-elite.png";
+    default: return nullptr;
+    }
 }
 
 std::string Detail(const core::MapNode& node) {
     const auto kind = static_cast<core::NodeKind>(node.kind);
-    if (kind == core::NodeKind::Treasure) return "遗物三选一";
-    if (kind == core::NodeKind::Rest) return "恢复生命";
-    if (kind == core::NodeKind::Boss) return "最终战";
+    if (kind == core::NodeKind::Treasure) return node.cleared ? "已开宝箱" : "遗物宝箱";
+    if (kind == core::NodeKind::Rest) return "营火";
+    if (kind == core::NodeKind::Boss) return "首领";
     const auto& encounter = node.encounter;
     if (!encounter.enemyCount || encounter.enemyCount > core::kMaxEncounterEnemies ||
         encounter.enemyIds[0] >= core::kEnemyCount) return "";
@@ -112,10 +118,11 @@ class AdventureMap final : public Scene {
     const Rect back_{798,30,132,54};
 
     void Text(const std::string& s, Vec2 at, float size, Color3B color) {
-        auto* label = Label::createWithTTF(s, "fonts/NotoSansSC-Regular.otf", size);
+        auto* label = Label::createWithTTF(s, art::kDisplayFont, size);
         if (!label) return;
         label->setColor(color);
         label->setPosition(at);
+        label->enableOutline({24,11,10,255},1);
         addChild(label);
     }
 
@@ -123,10 +130,10 @@ class AdventureMap final : public Scene {
         if (choices_.empty()) return;
         const auto p = positions_[choices_[selected_]];
         frame_->clear();
-        for (int n = 0; n < 3; ++n) {
-            const Vec2 d(kNodeWidth / 2 + 2.f + n, kNodeHeight / 2 + 2.f + n);
-            frame_->drawRect(p - d, p + d, Color4F(Color4B(232,189,93,255)));
-        }
+        const Color4F light{1.f,0.78f,0.27f,1.f};
+        frame_->drawCircle(p, 38, 0, 64, false, light);
+        frame_->drawCircle(p, 40, 0, 64, false, light);
+        frame_->drawTriangle(p+Vec2(-8,56),p+Vec2(8,56),p+Vec2(0,44),light);
     }
 
     void Dispatch(bool back) {
@@ -183,11 +190,12 @@ public:
         choices_ = Choices(run);
         enter_ = enter;
         quit_ = quit;
-        const Color3B muted{177,168,152}, jade{138,221,192};
+        const Color3B muted{219,204,177}, jade{138,221,192};
         art::Backdrop(*this, art::kMap);
-        art::Panel(*this, {480,300}, {960,600}, {18,13,10,106});
+        art::Panel(*this, {480,300}, {960,600}, {18,13,10,56});
+        art::Panel(*this,{480,505},{904,2},{174,124,59,255});
         art::Panel(*this, {480,544}, {916,76});
-        Text("冒险地图", {131,544}, 32, art::kFocus);
+        Text("山 道", {131,544}, 32, art::kFocus);
         // D1: every route visits nine nodes, including treasure and rest.
         int cleared = 0;
         for (Index i = 0; i < count_; ++i) {
@@ -206,14 +214,13 @@ public:
                     std::find(choices_.begin(), choices_.end(), j) != choices_.end();
                 const bool travelled = run.nodes[i].cleared && run.nodes[j].cleared;
                 const auto delta = positions_[j] - positions_[i];
-                // Intersect each node border along the actual edge direction.
-                const float scale = std::max(std::abs(delta.x) / (kNodeWidth / 2),
-                                             std::abs(delta.y) / (kNodeHeight / 2));
-                if (scale <= 0.f) return;
-                const auto inset = delta * (1.f / scale);
-                roads->drawSegment(positions_[i] + inset, positions_[j] - inset, 2.f,
-                    active ? Color4F(Color4B(232,189,93,255)) : travelled ?
-                    Color4F(Color4B(138,221,192,255)) : Color4F(0.46f,0.40f,0.33f,1.f));
+                const auto length = delta.length();
+                if (length < 72) return;
+                const auto color = active ? Color4F(Color4B(255,202,95,255)) : travelled ?
+                    Color4F(Color4B(138,221,192,255)) : Color4F(0.79f,0.61f,0.41f,0.8f);
+                const auto direction = delta / length;
+                for (float d=37; d<length-34; d+=9)
+                    roads->drawDot(positions_[i]+direction*d, active ? 2.6f : 1.8f, color);
             });
         }
         for (Index i = 0; i < count_; ++i) {
@@ -224,19 +231,27 @@ public:
             if (open && i == focus) selected_ = static_cast<size_t>(it - choices_.begin());
             const bool here = i == run.currentNode;
             const auto color = here || node.cleared ? jade : open ? art::kFocus : muted;
-            art::Panel(*this, p, {kNodeWidth,kNodeHeight}, open ? Color4B(77,47,22,250) :
-                node.cleared ? Color4B(26,55,49,246) : art::kPanel);
-            Text("S" + std::string(i < 10 ? "0" : "") + std::to_string(i),
-                 p + Vec2(0,37), 13, muted);
-            Text(Title(node), p + Vec2(0,13), 18, color);
-            Text(Detail(node), p - Vec2(0,9), 13, color);
-            Text(here ? (node.cleared ? "当前·完成" : "当前位置") :
-                 node.cleared ? "已完成" : open ? "可进入" : "不可达",
-                 p - Vec2(0,35), 14, color);
+            const auto* image = Badge(node);
+            auto* badge = image ? art::Place(*this,image,p,{70,70}) : nullptr;
+            if (badge && !here && !open && !node.cleared) badge->setColor({216,201,190});
+            if (badge && open) {
+                badge->runAction(RepeatForever::create(Sequence::create(
+                    ScaleBy::create(0.85f,1.045f), ScaleBy::create(0.85f,1.f/1.045f), nullptr)));
+            }
+            if (node.encounter.enemyCount > 1) {
+                art::Panel(*this,p+Vec2(26,-20),{30,19},{108,42,24,255});
+                Text("x"+std::to_string(node.encounter.enemyCount),p+Vec2(26,-20),15,art::kFocus);
+            }
+            art::Panel(*this,p-Vec2(0,49),{94,22},{26,13,14,211});
+            Text(Detail(node),p-Vec2(0,49),15,color);
+            art::Panel(*this,p-Vec2(0,70),{56,19},{26,13,14,192});
+            Text(here ? "当前" : node.cleared ? "已完成" : open ? "可进入" :
+                 "S"+std::string(i < 10 ? "0" : "")+std::to_string(i),p-Vec2(0,70),13,color);
         }
         frame_ = DrawNode::create();
         addChild(frame_);
         Focus();
+        art::Panel(*this,{480,96},{904,2},{174,124,59,255});
         art::Panel(*this, {480,57}, {916,76});
         const bool enabled = enter_ && !choices_.empty();
         const char* hint = run.outcome != core::RunOutcome::Ongoing ? "章节已结束" :
@@ -246,6 +261,7 @@ public:
         art::Panel(*this, {697,57}, confirm_.size, enabled ?
                    Color4B(107,68,25,255) : Color4B(49,44,40,255));
         Text("进入  F / Enter", {697,57}, 18, enabled ? art::kFocus : muted);
+        art::Panel(*this, {864,57}, back_.size, {71,40,30,240});
         Text("退出  G / Esc", {864,57}, 18, art::kText);
         BindInput();
     }
