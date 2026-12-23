@@ -12,7 +12,7 @@ using namespace core;
 BattleConfig Config() {
     auto config = tests::MakeConfig(2, 0);
     for (auto& player : config.players) {
-        for (RelicId relic = 0; relic < kRelicCount; ++relic) {
+        for (RelicId relic = 0; relic < kRelicCount && player.relicCount < kMaxRelics; ++relic) {
             player.relics[player.relicCount++] = relic;
         }
     }
@@ -117,21 +117,15 @@ int RunLanBattle(bool hosting, const char* address, std::uint16_t port, bool dis
 }
 
 // Two independent processes, one real TCP connection, real World::Step in all five fights.
-// Use low-cost decks to isolate transport from the placeholder encounters' balance.
+// Use the lobby starter decks, initial relics and seed. Only the defeat case lowers HP.
 int RunLanChapter(bool hosting, const char* address, std::uint16_t port, int dropStage) {
     const bool lose = dropStage == -2;
     BattleSession session;
     LanError error;
     if (hosting) {
-        auto cfg = tests::MakeConfig(2);
-        for (int i=0; i<2; ++i) {
-            auto& p = cfg.players[i];
-            if (lose) p.hp = 1;
-            std::fill_n(p.deck,p.deckCount,static_cast<CardId>(i ? 9 : 0));
-            for (RelicId id=0; id<kRelicCount; ++id)
-                if (kRelics[id].obtain == RelicObtain::Initial) p.relics[p.relicCount++] = id;
-        }
-        error = session.ListenChapter(port,cfg,5,DealChapterRewards,true);
+        auto cfg = MakeLanBattle();
+        if (lose) for (auto& player : cfg.players) player.hp = 1;
+        error = session.ListenChapter(port,cfg,kLanChapterSeed,DealChapterRewards,true);
         if (error == LanError::None) {
             std::printf("listening=%u\n",unsigned(session.LocalPort()));
             std::fflush(stdout);

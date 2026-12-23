@@ -6,6 +6,16 @@
 void Test_Lan_Chapter() {
     using namespace net;
     using namespace core;
+    const auto lobby = MakeLanBattle();
+    CHECK(lobby.playerCount == 2);
+    for (int i=0; i<2; ++i) {
+        const auto& p = lobby.players[i];
+        const auto& hero = kCharacters[i];
+        CHECK(p.characterId == i && p.deckCount == hero.starterCount);
+        CHECK(std::equal(hero.starterDeck,hero.starterDeck+hero.starterCount,p.deck));
+        CHECK(p.relicCount == 1 && p.relics[0] == 0);
+    }
+    CHECK(!ChapterEncounter(2) && !ChapterEncounter(5) && !ChapterEncounter(7));
     auto chapter = LanChapter::Start(tests::MakeConfig(2), 5);
     CHECK(chapter.has_value());
     if (!chapter) return;
@@ -22,6 +32,12 @@ void Test_Lan_Chapter() {
         CHECK(config.has_value() == (enemies[node] != 0));
         if (config) {
             CHECK(config->enemyCount == enemies[node]);
+            // Each column names the source solo node for that enemy seat.
+            constexpr int source[7][3] = {{0},{1,2},{},{5},{8,8,8},{},{12}};
+            for (int i=0; i<enemies[node]; ++i) {
+                const auto& group = kChapters[0].nodes[source[node][i]].encounter;
+                CHECK(config->enemyIds[i] == group.enemyIds[node == 4 ? i : 0]);
+            }
             const auto world = World::Create(*config, state.rngState);
             CHECK(world.IsValid());
             if (!world.IsValid()) return;
@@ -166,6 +182,14 @@ void Test_Lan_ChapterWire() {
     CHECK(packet.has_value());
     if (!packet) return;
     CHECK(DecodeMessage(*packet).message.has_value());
+    // A valid World with the wrong enemy must not pass as the opening encounter.
+    auto wrong = opening;
+    auto other = cfg;
+    other.enemyIds[0] = 1;
+    auto world = core::World::Create(other,7);
+    CHECK(world.IsValid());
+    wrong.battle = world.Save();
+    CHECK(!EncodeMessage(0,wrong));
     opening.battle->checksum ^= 1;
     CHECK(!EncodeMessage(0,opening));
 

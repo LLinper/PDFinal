@@ -223,8 +223,12 @@ void ChapterFields(IO& io, Data& data) {
     if (battle && io.Ok()) {
         SnapshotFields(io,*data.battle);
         const auto& opening = data.battle->state;
+        const auto group = ChapterEncounter(state.node);
         io.Require(opening.playerCount == 2 && opening.outcome == core::Outcome::Ongoing &&
-                   opening.enemyCount == (state.node == 1 ? 2 : state.node == 4 ? 3 : 1));
+                   group && opening.enemyCount == group->enemyCount);
+        if (!io.Ok()) return;
+        for (int i=0; i<opening.enemyCount; ++i)
+            io.Require(opening.actors[core::kEnemyActorBase+i].enemyId == group->enemyIds[i]);
         for (int i=0; i<2; ++i)
             io.Require(opening.actors[i].characterId == state.members[i].setup.characterId &&
                        opening.actors[i].hp == state.members[i].setup.hp);

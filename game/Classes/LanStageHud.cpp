@@ -22,6 +22,19 @@ void Caption(Node& layer, const std::string& text, Vec2 point, int size) {
     layer.addChild(label);
 }
 
+std::string NextStop(std::uint8_t next) {
+    if (next == 2) return "宝箱";
+    if (next == 5) return "营火";
+    const auto group = ChapterEncounter(next);
+    if (!group) return "未知遭遇";
+    std::string text;
+    for (int i=0; i<group->enemyCount; ++i) {
+        if (i) text += " + ";
+        text += core::kEnemies[group->enemyIds[i]].name;
+    }
+    return text;
+}
+
 }  // namespace
 
 Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
@@ -57,7 +70,9 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
                 to_string(state.members[1-me].setup.hp),{480,265},21);
     } else if (state.stage == Stage::Ready) {
         Caption(*layer,node == 5 ? "营火休整完成" : "本节点完成",{480,421},32);
-        Caption(*layer,"当前生命  " + to_string(self.setup.hp),{480,355},21);
+        Caption(*layer,"我的生命  " + to_string(self.setup.hp) + "       队友生命  " +
+                to_string(state.members[1-me].setup.hp),{480,358},21);
+        Caption(*layer,"下一站   " + NextStop(static_cast<std::uint8_t>(node+1)),{480,310},20);
         if (!self.ready) {
             button("ready","进入下一关  Enter",{480,243},236,[submit,node](Ref*) { submit({node,ChapterAction::Ready}); });
             if (state.members[1-me].ready) Caption(*layer,"队友已准备",{480,175},18);
@@ -240,6 +255,8 @@ bool VerifyLanStageHud() {
     if (!ready) return false;
     ready->activate();
     if (last->action != ChapterAction::Ready) return false;
+    state.node = 5;
+    if (!find(render(),"ready") || find(render(),"skip")) return false;
     state.node = 6;
     state.stage = Stage::Final;
     state.outcome = core::Outcome::Victory;

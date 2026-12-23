@@ -44,16 +44,30 @@ std::optional<LanChapter> LanChapter::Start(const core::BattleConfig& initial, s
     return room;
 }
 
-std::optional<core::BattleConfig> LanChapter::Battle() const {
-    if (state_.stage != Stage::Battle || !core::kChapterCount || core::kChapters[0].nodeCount != 13)
-        return std::nullopt;
-    // Reuse K1 encounter IDs so K2 can replace placeholders without changing the wire flow.
-    const auto* nodes = core::kChapters[0].nodes;
-    core::BattleConfig config;
+core::BattleConfig MakeLanBattle() {
+    core::BattleConfig config{};
     config.playerCount = 2;
-    for (int i=0; i<2; ++i) config.players[i] = state_.members[i].setup;
+    config.enemyCount = 1;
+    config.enemyIds[0] = 0;
+    for (std::uint8_t i = 0; i < config.playerCount; ++i) {
+        auto& player = config.players[i];
+        const auto& character = core::kCharacters[i];
+        player.characterId = i;
+        player.deckCount = character.starterCount;
+        std::copy_n(character.starterDeck, player.deckCount, player.deck);
+        for (core::RelicId relic = 0; relic < core::kRelicCount && player.relicCount < core::kMaxRelics; ++relic) {
+            if (core::kRelics[relic].obtain == core::RelicObtain::Initial)
+                player.relics[player.relicCount++] = relic;
+        }
+    }
+    return config;
+}
+
+std::optional<core::EncounterDef> ChapterEncounter(std::uint8_t node) {
+    if (!core::kChapterCount || core::kChapters[0].nodeCount != 13) return std::nullopt;
+    const auto* nodes = core::kChapters[0].nodes;
     core::EncounterDef group;
-    switch (state_.node) {
+    switch (node) {
     case 0: group = nodes[0].encounter; break;
     case 1: // S01 heavy + one weakened caster from S02
         if (!nodes[1].encounter.enemyCount || !nodes[2].encounter.enemyCount) return std::nullopt;
@@ -64,9 +78,22 @@ std::optional<core::BattleConfig> LanChapter::Battle() const {
     case 6: group = nodes[12].encounter; break;
     default: return std::nullopt;
     }
-    if (!group.enemyCount || group.enemyCount > core::kMaxEncounterEnemies) return std::nullopt;
-    config.enemyCount = group.enemyCount;
-    std::copy_n(group.enemyIds, group.enemyCount, config.enemyIds);
+    const int expected = node == 1 ? 2 : node == 4 ? 3 : 1;
+    if (group.enemyCount != expected || group.enemyCount > core::kMaxEncounterEnemies) return std::nullopt;
+    for (int i=0; i<group.enemyCount; ++i)
+        if (group.enemyIds[i] >= core::kEnemyCount) return std::nullopt;
+    return group;
+}
+
+std::optional<core::BattleConfig> LanChapter::Battle() const {
+    if (state_.stage != Stage::Battle) return std::nullopt;
+    const auto group = ChapterEncounter(state_.node);
+    if (!group) return std::nullopt;
+    core::BattleConfig config;
+    config.playerCount = 2;
+    for (int i=0; i<2; ++i) config.players[i] = state_.members[i].setup;
+    config.enemyCount = group->enemyCount;
+    std::copy_n(group->enemyIds, group->enemyCount, config.enemyIds);
     return config;
 }
 

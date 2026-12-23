@@ -31,6 +31,11 @@ struct ChapterState {
     std::uint32_t rounds = 0;
 };
 
+inline constexpr std::uint32_t kLanChapterSeed = 20261213u;
+core::BattleConfig MakeLanBattle();
+// Shared by the host, snapshot validation and next-node preview.
+std::optional<core::EncounterDef> ChapterEncounter(std::uint8_t node);
+
 // Host only. Never deserialize this object or trust a player ID from the payload.
 class LanChapter {
 public:

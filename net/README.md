@@ -103,11 +103,11 @@
 
 ## 七节点双人冒险
 
-主机在大厅选“创建七节点冒险房间”，客机仍用“加入并准备”。双方需使用支持章节消息的版本。普通建房仍是原来的单场模式。主机使用当前 K1 蓝图的敌人编号，由 DealChapterRewards 调用 core::DrawTeamRewards，按玩家 0、1 的顺序接续章节随机状态。C0、C1、C3、C4 战后抽职业牌，C2 抽未拥有的宝箱遗物。满牌组自动跳过卡牌且不消耗随机数。整批成功后才一次提交两份候选和 nextRng。相同种子和操作可复现。
+主机在大厅选“创建七节点冒险房间”，客机仍用“加入并准备”。双方需使用支持章节消息的版本。普通建房仍是原来的单场模式。主机和客机按同一章节蓝图校验每个敌方席位的编号，准备页显示双方生命及下一站，由 DealChapterRewards 调用 core::DrawTeamRewards，按玩家 0、1 的顺序接续章节随机状态。C0、C1、C3、C4 战后抽职业牌，C2 抽未拥有的宝箱遗物。满牌组自动跳过卡牌且不消耗随机数。整批成功后才一次提交两份候选和 nextRng。相同种子和操作可复现。
 
 - Ready 之后，七节点主机发 ChapterSync（类型 17，revision 从 0 开始），单场主机照旧发 BattleStart。章节战斗内仍使用 Request / Response。
 - ChapterRequest（16）只含节点号、动作和选项下标，各 1 字节。玩家身份由连接确定。主机只在允许的阶段接受一次操作。
 - ChapterSync 传 revision、节点、累计回合、阶段、结果、双方角色/生命/选择/准备标志。奖励阶段只追加客机自己尚未选择的候选。开战附带校验后的完整战斗快照，重建双方请求计数器。章节持久牌组、主机候选和章节 RNG 不单独发送。
 - 终局前断线双方退出本轮，最终结算停止轮询。按 1、2、3 选奖励，S 跳过，Enter 准备，G 或 Esc 打开退出确认。
 
-从仓库根目录运行 `./tests/run_lan_smoke.ps1 -Configuration Debug -Scenario Chapter`。还可选 ChapterLoss、RewardDrop、ReadyDrop、Handshake、Battle 或 Disconnect。Chapter 使用低费测试牌组和本机 TCP，比较 17 个阶段的节点、战斗快照校验值、双方生命与累计回合。难度与两台真机需另验。
+从仓库根目录运行 `./tests/run_lan_smoke.ps1 -Configuration Debug -Scenario Chapter`。还可选 ChapterLoss、RewardDrop、ReadyDrop、Handshake、Battle 或 Disconnect。Chapter 使用与大厅相同的初始牌组、初始遗物、种子和本机 TCP，比较 17 个阶段的节点、战斗快照校验值、双方生命与累计回合。难度与两台真机需另验。

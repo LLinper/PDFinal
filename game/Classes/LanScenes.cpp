@@ -1,6 +1,5 @@
 #include "Scenes.h"
 
-#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <chrono>
@@ -60,29 +59,10 @@ void OpenMenu() {
     Director::getInstance()->replaceScene(CreateMainMenu());
 }
 
-core::BattleConfig MakeBattle() {
-    core::BattleConfig config;
-    config.playerCount = 2;
-    config.enemyCount = 1;
-    config.enemyIds[0] = 0;
-    for (std::uint8_t i = 0; i < config.playerCount; ++i) {
-        auto& player = config.players[i];
-        const auto& character = core::kCharacters[i];
-        player.characterId = i;
-        player.deckCount = character.starterCount;
-        std::copy_n(character.starterDeck, player.deckCount, player.deck);
-        for (core::RelicId relic = 0; relic < core::kRelicCount && player.relicCount < core::kMaxRelics; ++relic) {
-            if (core::kRelics[relic].obtain == core::RelicObtain::Initial)
-                player.relics[player.relicCount++] = relic;
-        }
-    }
-    return config;
-}
-
 }  // namespace
 
 bool VerifyLanLoadout() {
-    const auto config = MakeBattle();
+    const auto config = net::MakeLanBattle();
     for (int i = 0; i < config.playerCount; ++i) {
         const auto& player = config.players[i];
         int expected = 0;
@@ -119,8 +99,8 @@ LobbyResult Connect(bool host, const std::string& address, std::uint16_t port,
     auto session = std::make_unique<net::BattleSession>();
     net::LanError error;
     if (!host) error = session->Join(address.c_str(), port);
-    else if (chapter) error = session->ListenChapter(port,MakeBattle(),20261213u,net::DealChapterRewards);
-    else error = session->Listen(port, MakeBattle(), 20261213u);
+    else if (chapter) error = session->ListenChapter(port,net::MakeLanBattle(),net::kLanChapterSeed,net::DealChapterRewards);
+    else error = session->Listen(port, net::MakeLanBattle(), 20261213u);
     if (host && error == net::LanError::None) {
         do {
             if (cancelled) {
