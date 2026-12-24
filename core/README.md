@@ -16,7 +16,7 @@ core/
 └─ src/            实现（外部不可见）
 ```
 
-`World` 负责单场战斗，`Adventure` 负责单机章节的地图推进、奖励选择、跨战斗继承和冒险快照。五个战斗内部模块的入口见 `src/BattleModules.h`。
+`World` 负责单场战斗，`Adventure` 负责单机章节的地图推进、奖励/跳过选择、跨战斗继承和冒险快照。K1 之后单机蓝图由 `Adventure.cpp` 顶部的 `kChapters`（D1 一图 13 节点、两次分叉、群敌、营火）驱动；S1 后 `SkipReward` 是单机卡牌/遗物的正式跳过；联机七节点主机的 `LanChapter` 属于 `net/`，只调用 core 的 `World::Step`、`DrawTeamRewards` 和值结构，不把状态写回 `Adventure`。五个战斗内部模块的入口见 `src/BattleModules.h`。
 
 ## 只做三件事
 
@@ -74,7 +74,10 @@ core/
 - [x] `DeckOps`：抽牌、弃牌、洗回、手牌上限（组员实现，12-12；`Draw` 从堆尾取，空堆时把弃牌堆洗回）
 - [x] `DamageResolver`：伤害八步（含护盾吸收、吸血、上限截断）；「回合结束」遗物直伤**不进**八步，走 `DealRawDamage`
 - [x] `Rng::Next / Range`：xorshift32 + 拒绝采样（`DeckOps.cpp`）；随机用点按 `docs/01` §9 接上（洗牌 / 抽牌 / 敌人选目标）
-- [x] `Adventure`：固定地图、跨战斗继承、战后选牌、宝箱选遗物、章节胜负与快照恢复
+- [x] `Adventure`：跨战斗继承、战后选牌与跳过、宝箱选遗物与跳过、章节胜负与快照恢复
+- [x] K1（2026-12-22）：`ChapterDef/NodeDef/EncounterDef` 通用蓝图、D1 13 节点/两次分叉、1～3 敌、营火 1/7、v5 快照；正式敌人/卡表数值由 B 的 K2 合入
+- [x] S1（2026-12-22）：`Adventure::SkipReward` 正式跳过，不追加牌/遗物、不改 RNG；快照遗物校验允许已清宝箱跳过
+- [x] 联机奖励接口（2026-12-22）：`DrawCardReward / DrawRelicReward / DrawTeamRewards` 供单机与主机共用，双人按 0→1 接续同一 RNG，满 40 张自动跳过且不耗 RNG
 
 ## 自检
 
@@ -84,4 +87,4 @@ Select-String -Path core\src\*.cpp,core\include\core\*.h -Pattern 'cocos2d|std::
 
 无输出才算干净。
 
-接口细节见 [../docs/01_接口约定.md](../docs/01_接口约定.md)，规则细节见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md)。
+接口细节见 [../docs/01_接口约定.md](../docs/01_接口约定.md)，基础规则见 [../docs/02_设计定稿_规则与实现方案.md](../docs/02_设计定稿_规则与实现方案.md)，v0.2 目标/已合入边界见 [../docs/08_D1_范围与美术口径冻结.md](../docs/08_D1_范围与美术口径冻结.md)。
