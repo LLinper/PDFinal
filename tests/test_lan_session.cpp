@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "LanSession.h"
 
@@ -150,6 +151,7 @@ void Test_Protocol_SessionRequests() {
     CHECK(host.Save().checksum == checksum);
 }
 
+int RunLanChapter(bool hosting, const char* address, std::uint16_t port, int dropStage);
 int RunLanBattle(bool hosting, const char* address, std::uint16_t port, bool disconnect);
 
 int RunLanSmoke(int argc, char** argv) {
@@ -159,6 +161,15 @@ int RunLanSmoke(int argc, char** argv) {
     }
     if (std::strcmp(argv[1], "--lan-guest") == 0 && argc == 4 && ParsePort(argv[3], port) && port) {
         return RunGuest(argv[2], port);
+    }
+    for (const auto* mode : {"--lan-chapter","--lan-reward-drop","--lan-ready-drop","--lan-chapter-loss"}) {
+        const int dropStage = std::strcmp(mode,"--lan-chapter-loss") == 0 ? -2 :
+            std::strcmp(mode,"--lan-chapter") == 0 ? -1 :
+            static_cast<int>(std::strcmp(mode,"--lan-ready-drop") == 0 ? Stage::Ready : Stage::Reward);
+        if (argc == 3 && std::string(mode)+"-host" == argv[1] && ParsePort(argv[2],port))
+            return RunLanChapter(true,nullptr,port,dropStage);
+        if (argc == 4 && std::string(mode)+"-guest" == argv[1] && ParsePort(argv[3],port) && port)
+            return RunLanChapter(false,argv[2],port,dropStage);
     }
     const bool drop = std::strncmp(argv[1], "--lan-drop-", 11) == 0;
     if (argc == 3 && ParsePort(argv[2], port) &&

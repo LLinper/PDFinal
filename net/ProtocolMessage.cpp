@@ -174,9 +174,82 @@ void EventFields(IO& io, Event& event) {
 }
 
 template <typename IO, typename Data>
+void ChapterFields(IO& io, Data& data) {
+    auto& state = data.state;
+    FieldsInOrder(io, data.revision, state.node, state.rounds);
+    EnumField(io, state.stage, Stage::Final);
+    EnumField(io, state.outcome, core::Outcome::Defeat);
+    const bool battle = state.stage == Stage::Battle;
+    const bool final = state.stage == Stage::Final;
+    io.Require(state.node <= 6 && state.stage != Stage::Deal &&
+               (final == (state.outcome != core::Outcome::Ongoing)) &&
+               (state.outcome != core::Outcome::Victory || state.node == 6) &&
+               (state.node != 6 || battle || final) &&
+               (state.node != 5 || state.stage == Stage::Ready) &&
+               (state.node != 2 || state.stage == Stage::Reward || state.stage == Stage::Ready));
+    for (auto& member : state.members) {
+        auto& p = member.setup;
+        FieldsInOrder(io, p.characterId, p.hp, member.ready);
+        EnumField(io,member.pick,Pick::Skipped);
+        io.Require(p.characterId < core::kCharacterCount && p.hp >= 0 &&
+                   p.hp <= core::kCharacters[p.characterId].maxHp &&
+                   (!member.ready || state.stage == Stage::Ready) &&
+                   (state.stage != Stage::Ready || p.hp > 0));
+    }
+    io.Require(!(state.members[0].ready && state.members[1].ready));
+    auto& guest = state.members[1];
+    auto& offer = guest.offer;
+    if (state.stage == Stage::Reward && guest.pick == Pick::Pending) {
+        const bool chest = state.node == 2;
+        if constexpr (std::is_same_v<IO, Reader>) {
+            offer.pending = true;
+            offer.kind = chest ? core::RewardKind::Relic : core::RewardKind::Card;
+        }
+        io.Require(offer.pending && offer.kind == (chest ? core::RewardKind::Relic : core::RewardKind::Card));
+        io.Field(offer.count);
+        io.Require(offer.count == core::kMaxRewardChoices);
+        if (!io.Ok()) return;
+        for (int i=0; i<offer.count; ++i) {
+            auto& id = chest ? offer.relics[i] : offer.cards[i];
+            io.Field(id);
+            io.Require(id < (chest ? core::kRelicCount : core::kCardCount));
+            for (int j=0; j<i; ++j) io.Require(id != (chest ? offer.relics[j] : offer.cards[j]));
+        }
+    }
+    if constexpr (std::is_same_v<IO, Reader>) {
+        if (battle) data.battle.emplace();
+    }
+    io.Require(data.battle.has_value() == battle);
+    if (battle && io.Ok()) {
+        SnapshotFields(io,*data.battle);
+        const auto& opening = data.battle->state;
+        const auto group = ChapterEncounter(state.node);
+        io.Require(opening.playerCount == 2 && opening.outcome == core::Outcome::Ongoing &&
+                   group && opening.enemyCount == group->enemyCount);
+        if (!io.Ok()) return;
+        for (int i=0; i<opening.enemyCount; ++i)
+            io.Require(opening.actors[core::kEnemyActorBase+i].enemyId == group->enemyIds[i]);
+        for (int i=0; i<2; ++i)
+            io.Require(opening.actors[i].characterId == state.members[i].setup.characterId &&
+                       opening.actors[i].hp == state.members[i].setup.hp);
+    }
+}
+
+template <typename IO, typename Data>
 void MessageFields(IO& io, Data& data) {
     using T = std::remove_const_t<Data>;
-    if constexpr (std::is_same_v<T, HelloAck>) {
+    if constexpr (std::is_same_v<T, ChapterRequest>) {
+        auto& input = data.input;
+        io.Field(input.node);
+        EnumField(io,input.action,ChapterAction::Ready);
+        io.Field(input.index);
+        io.Field(data.serial);
+        io.Require(data.serial != 0);
+        io.Require(input.node < 6 && (input.action == ChapterAction::Choose ?
+                   input.index < core::kMaxRewardChoices : input.index == 0));
+    } else if constexpr (std::is_same_v<T, ChapterSync>) {
+        ChapterFields(io,data);
+    } else if constexpr (std::is_same_v<T, HelloAck>) {
         FieldsInOrder(io, data.actor, data.accepted);
         io.Require(data.actor < core::kMaxPlayers ||
                    (!data.accepted && data.actor == core::kNoActor));
@@ -259,6 +332,8 @@ DecodedMessage DecodeMessage(const Frame& frame) {
         return {PayloadError::InvalidField, std::nullopt};
     }
     switch (frame.type) {
+        case MessageType::ChapterSync: return ReadPayload<ChapterSync>(frame.payload);
+        case MessageType::ChapterRequest: return ReadPayload<ChapterRequest>(frame.payload);
         case MessageType::Hello:       return ReadPayload<Hello>(frame.payload);
         case MessageType::HelloAck:    return ReadPayload<HelloAck>(frame.payload);
         case MessageType::Ready:       return ReadPayload<Ready>(frame.payload);

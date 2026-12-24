@@ -7,6 +7,8 @@
 
 #include "BattleView.h"
 #include "ChapterFlow.h"
+#include "RewardPopup.h"
+#include "LanStageHud.h"
 #include "CharacterSelectScene.h"
 
 namespace game {
@@ -137,9 +139,31 @@ cocos2d::Scene* CreateMainMenu(const char* notice) {
     return scene;
 }
 
+// K1 的宝箱在 S06。独立用真实按键检查弹窗，不要求首战后立即进入宝箱。
+static bool VerifyTreasurePopup(Scene& scene) {
+    core::RewardChoice reward;
+    reward.kind = core::RewardKind::Relic;
+    reward.pending = true;
+    for (core::RelicId id = 0; id < core::kRelicCount && reward.count < core::kMaxRewardChoices; ++id) {
+        if (core::kRelics[id].obtain == core::RelicObtain::Treasure)
+            reward.relics[reward.count++] = id;
+    }
+    if (reward.count != 3) return false;
+    int picked = -1;
+    auto* popup = CreateRewardPopup(reward, [&picked](std::uint8_t i) { picked = i; });
+    if (!popup) return false;
+    scene.addChild(popup, 100);
+    for (const auto key : {EventKeyboard::KeyCode::KEY_D, EventKeyboard::KeyCode::KEY_ENTER}) {
+        EventKeyboard event(key, true);
+        scene.getEventDispatcher()->dispatchEvent(&event);
+    }
+    popup->removeFromParent();
+    return picked == 1;
+}
+
 void VerifySceneRoutes(void* target, bool& completed) {
     using Key = EventKeyboard::KeyCode;
-    enum class Step { Menu, Select, Map, Battle, Returned, Treasure, Branch, Escape,
+    enum class Step { Menu, Select, Map, Battle, Returned, Escape,
                       Restored, Restarted, Lobby, Back, Done };
     enum class RouteTest { Win, Leave, Restart, Lose };
     auto* director = Director::getInstance();
@@ -204,16 +228,7 @@ void VerifySceneRoutes(void* target, bool& completed) {
         case Step::Returned:
             if (!map || reward || map->deckCount != cards + 1) break;
             CCLOG("scene-smoke victory reward and map OK");
-            press(Key::KEY_ENTER);
-            step = Step::Treasure;
-            return;
-        case Step::Treasure:
-            if (!reward) break;
-            press(Key::KEY_ENTER);
-            step = Step::Branch;
-            return;
-        case Step::Branch:
-            if (!map || reward) break;
+            // S00 的后继 S01、S03 都是战斗。选择默认分支并验证退出回滚。
             before = map->checksum;
             press(Key::KEY_ENTER);
             test = RouteTest::Leave;
@@ -240,7 +255,9 @@ void VerifySceneRoutes(void* target, bool& completed) {
             step = Step::Battle;
             return;
         case Step::Lobby:
-            if (name != "牌组冒险") break;
+            if (name != "牌组冒险" || !VerifyBattleControls() || !VerifyLanLoadout() ||
+                !VerifyTreasurePopup(*scene) || !VerifyLanStageHud()) break;
+            CCLOG("scene-smoke initial relics, treasure popup and LAN HUD OK");
             press(Key::KEY_S);
             press(Key::KEY_ENTER);
             step = Step::Back;

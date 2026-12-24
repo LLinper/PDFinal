@@ -62,7 +62,7 @@ LanError ReceiveExpected(LanPeer& peer, T& message, LanClock::time_point deadlin
     return LanError::None;
 }
 
-LanError HostHandshake(LanPeer& peer, const core::Snapshot& snapshot) {
+LanError HostHandshake(LanPeer& peer, const core::Snapshot& snapshot, const ChapterState* chapter) {
     const auto deadline = LanClock::now() + kHandshakeTimeout;
     Hello hello;
     auto error = ReceiveExpected(peer, hello, deadline);
@@ -78,11 +78,13 @@ LanError HostHandshake(LanPeer& peer, const core::Snapshot& snapshot) {
     if (error != LanError::None) {
         return error;
     }
-    return ready.ready ? peer.Send(BattleStart{0, snapshot}, deadline) : LanError::Rejected;
+    if (!ready.ready) return LanError::Rejected;
+    if (chapter) return peer.Send(ChapterSync{0,*chapter,snapshot},deadline);
+    return peer.Send(BattleStart{0, snapshot}, deadline);
 }
 
 LanError GuestHandshake(LanPeer& peer, LanClock::time_point deadline, HelloAck& ack,
-                        BattleStart& start) {
+                        BattleStart& start, std::optional<ChapterState>* chapter) {
     auto error = peer.Send(Hello{}, deadline);
     if (error != LanError::None) {
         return error;
@@ -95,7 +97,21 @@ LanError GuestHandshake(LanPeer& peer, LanClock::time_point deadline, HelloAck& 
         return LanError::Rejected;
     }
     error = peer.Send(Ready{true}, deadline);
-    return error == LanError::None ? ReceiveExpected(peer, start, deadline) : error;
+    if (error != LanError::None) return error;
+    Message first;
+    error = peer.Receive(first,deadline);
+    if (error != LanError::None) return error;
+    if (auto* single = std::get_if<BattleStart>(&first)) {
+        if (chapter) chapter->reset();
+        start = *single;
+        return LanError::None;
+    }
+    const auto* opening = std::get_if<ChapterSync>(&first);
+    if (!chapter || !opening || opening->revision || opening->state.node || !opening->battle)
+        return LanError::UnexpectedMessage;
+    *chapter = opening->state;
+    start = {0,*opening->battle};
+    return LanError::None;
 }
 
 }  // namespace
@@ -313,9 +329,9 @@ LanError StartHost(LanPeer& peer, const core::World& world) {
     return error;
 }
 
-LanError StartConnectedHost(LanPeer& peer, const core::World& world) {
+LanError StartConnectedHost(LanPeer& peer, const core::World& world, const ChapterState* chapter) {
     const auto error = world.IsValid() && world.State().playerCount == 2
-        ? HostHandshake(peer, world.Save()) : LanError::BadSnapshot;
+        ? HostHandshake(peer, world.Save(),chapter) : LanError::BadSnapshot;
     if (error != LanError::None) {
         peer.Close();
     }
@@ -323,13 +339,14 @@ LanError StartConnectedHost(LanPeer& peer, const core::World& world) {
 }
 
 LanError JoinHost(LanPeer& peer, const char* address, std::uint16_t port,
-                  core::ActorId& actor, std::uint32_t& stateVersion, core::World& world) {
+                  core::ActorId& actor, std::uint32_t& stateVersion, core::World& world,
+                  std::optional<ChapterState>* chapter) {
     const auto deadline = LanClock::now() + kHandshakeTimeout;
     auto error = peer.Connect(address, port, deadline);
     HelloAck ack;
     BattleStart start;
     if (error == LanError::None) {
-        error = GuestHandshake(peer, deadline, ack, start);
+        error = GuestHandshake(peer, deadline, ack, start, chapter);
     }
     if (error == LanError::None &&
         (start.snapshot.state.playerCount != 2 || !world.Load(start.snapshot))) {
