@@ -63,13 +63,21 @@ private:
         }
 
         if (state.reward.pending) {
-            auto* popup = CreateRewardPopup(state.reward, [self](std::uint8_t index) {
-                if (self->adventure_.ChooseReward(index).code != core::RunCode::Ok) {
-                    Show(CreateMainMenu("领取奖励失败"));
-                    return;
-                }
-                Show(self->Map());
-            });
+            auto* popup = CreateRewardPopup(state.reward,
+                [self](std::uint8_t index) {
+                    if (self->adventure_.ChooseReward(index).code != core::RunCode::Ok) {
+                        Show(CreateMainMenu("领取奖励失败"));
+                        return;
+                    }
+                    Show(self->Map());
+                },
+                [self] {
+                    if (self->adventure_.SkipReward().code != core::RunCode::Ok) {
+                        Show(CreateMainMenu("跳过奖励失败"));
+                        return;
+                    }
+                    Show(self->Map());
+                });
             if (!popup) return CreateMainMenu("无法显示奖励");
             scene->addChild(popup, 100);
         }

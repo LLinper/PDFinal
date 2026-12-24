@@ -19,25 +19,26 @@ $LASTEXITCODE
 当前完整口径（Debug、Release 相同）：
 
 ```text
-Tests: 116 run, 0 placeholders, 8212 checks, 0 failed checks
+Tests: 124 run, 0 placeholders, 8739 checks, 0 failed checks
 ```
 
 正常退出码为 0；失败时 runner 逐条打印 `FAIL 文件:行号 表达式`，退出码等于失败断言数。`0 placeholders` 是硬要求：某个用例没有执行任何 `CHECK` 时也会单独打印 `PLACEHOLDER 名字`。
 
-命令行目前只有两种用法：无参数跑全量，或 `--protocol` 只跑名字以 `protocol.` 开头的协议用例。没有按单个用例名过滤的参数。完整构建和全部冒烟见 [根 README](../README.md)。
+常用的两种单元测试运行方式：无参数跑全量，或 `--protocol` 只跑名字以 `protocol.` 开头的协议用例。没有按单个用例名过滤的参数。完整构建和全部冒烟见 [根 README](../README.md)。
 
 ## runner 与组织
 
 runner 只依赖标准库：`CHECK(condition)` 记录表达式、文件、行号并累加失败数；`RunTests` 逐条调用，最后输出 `run / placeholders / checks / failed` 并返回失败数。失败能定位到源码行，且没有额外的第三方测试框架许可证。
 
-`tests/main.cpp` 的 `cases[]` 是总清单，测试函数按主题放在 13 个 `test_*.cpp` 中：
+`tests/main.cpp` 的 `cases[]` 是总清单，测试函数按主题放在 15 个 `test_*.cpp` 中：
 
 | 文件组 | 覆盖 |
 |---|---|
 | `test_turn.cpp`、`test_effects.cpp`、`test_poison.cpp`、`test_damage.cpp`、`test_deck.cpp` | 回合与阶段、出牌结算、伤害八步、预览与卡面、护盾/状态、抽牌与洗牌、遗物时机 |
 | `test_snapshot.cpp`、`test_content.cpp` | 战斗快照往返/拒绝、内容表约束 |
-| `test_adventure.cpp`、`test_chapter.cpp` | 冒险节点、战斗回写、选牌/宝箱、整章真打与胜利可达 |
-| `test_protocol.cpp`、`test_protocol_messages.cpp`、`test_lan_session.cpp`、`test_lan_battle.cpp` | 帧编解码、握手/请求字段、本机会话与主客确定性 |
+| `test_adventure.cpp`、`test_chapter.cpp` | 冒险节点、战斗回写、选牌/跳过/宝箱、整章真打与胜利可达 |
+| `test_reward.cpp` | 公开的卡牌/遗物候选生成、双人 0→1 RNG 顺序、满牌组跳过与失败原子性 |
+| `test_protocol.cpp`、`test_protocol_messages.cpp`、`test_lan_session.cpp`、`test_lan_battle.cpp`、`test_lan_chapter.cpp` | 章节请求序号、跨阶段防重、帧编解码、握手/请求字段、本机会话与主客确定性 |
 
 每个用例自行构造 `BattleConfig` 或 `Adventure::Create`，不依赖前一个用例的残留状态；只在开局摆状态，中途通过 `World::Step`、`Adventure` 的公开接口推进。
 
@@ -45,21 +46,22 @@ runner 只依赖标准库：`CHECK(condition)` 记录表达式、文件、行号
 
 ## 本机 LAN 冒烟
 
-`run_lan_smoke.ps1` 不是单游戏窗口的手动操作：它在本机起主、客两个 `tests.exe` 进程走 `127.0.0.1` 临时端口，自动完成握手或战斗或断线，并比较主客输出，**不需要开游戏窗口，也不是两台真机的替代**。
+`run_lan_smoke.ps1` 不是单游戏窗口的手动操作：它在本机起主、客两个 `tests.exe` 进程走 `127.0.0.1` 临时端口，运行七种联机场景之一，并比较主客输出，**不需要开游戏窗口，也不是两台真机的替代**。
 
 ```powershell
-.\tests\run_lan_smoke.ps1 -Configuration Debug   -Scenario Handshake
-.\tests\run_lan_smoke.ps1 -Configuration Debug   -Scenario Battle
-.\tests\run_lan_smoke.ps1 -Configuration Debug   -Scenario Disconnect
-.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Handshake
-.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Battle
-.\tests\run_lan_smoke.ps1 -Configuration Release -Scenario Disconnect
+foreach ($cfg in 'Debug','Release') {
+    foreach ($case in 'Handshake','Battle','Disconnect','Chapter','ChapterLoss','RewardDrop','ReadyDrop') {
+        .\tests\run_lan_smoke.ps1 -Configuration $cfg -Scenario $case
+    }
+}
 ```
 
 - `Handshake`：建房/加入、准备后的两个快照不同，且都有合法回合与校验值。
 - `Battle`：主客一起打完一场；主客每一步的序列化快照/事件轨迹逐行一致，最终都是胜利汇总。
 - `Disconnect`：中途关闭客机会让主机确认为 `disconnected`。
-- 任一场景不满足断言时脚本抛错并返回非 0；六组都要通过，再用两窗口或两台真机走完整的界面操作。
+- Chapter 对比七节点章节的 17 个阶段，ChapterLoss 检查团灭结算。
+- RewardDrop 和 ReadyDrop 分别检查奖励与准备阶段断线。
+- 任一场景不满足断言时脚本抛错并返回非 0；两个配置共 14 组都要通过，再用两窗口或两台真机走完整的界面操作。
 
 ## 写用例的硬规矩
 

@@ -83,6 +83,8 @@ void Test_Snapshot_RejectsDeadHand();
 void Test_Snapshot_ChecksumIgnoresSlots();
 void Test_Snapshot_FailedLoadKeepsState();
 void Test_Lan_GuestMatchesHost();
+void Test_Lan_Chapter();
+void Test_Lan_ChapterWire();
 void Test_Adventure_MakeBattleConfig();
 void Test_Adventure_EnterNode();
 void Test_Adventure_BattleVictory();
@@ -91,8 +93,14 @@ void Test_Adventure_InvalidBattleResult();
 void Test_Adventure_RewardDeterministic();
 void Test_Adventure_ChooseCard();
 void Test_Adventure_ChooseRelic();
+void Test_Adventure_SkipCardReward();
+void Test_Adventure_SkipRelicReward();
 void Test_Adventure_TreasureDraw();
 void Test_Adventure_RewardSemantics();
+void Test_Reward_CardProvider();
+void Test_Reward_RelicProvider();
+void Test_Reward_TeamProvider();
+void Test_Reward_TeamErrors();
 void Test_Adventure_FullChapter();
 void Test_Adventure_SnapshotRoundtrip();
 void Test_Adventure_SnapshotReward();
@@ -214,6 +222,8 @@ int main(int argc, char** argv) {
         {"snapshot.dead-hand", Test_Snapshot_RejectsDeadHand},
         {"snapshot.slots", Test_Snapshot_ChecksumIgnoresSlots},
         {"snapshot.keeps-state", Test_Snapshot_FailedLoadKeepsState},
+        {"lan:chapter-wire", Test_Lan_ChapterWire},
+        {"lan:chapter", Test_Lan_Chapter},
         {"lan:guest-replays", Test_Lan_GuestMatchesHost},
         {"adventure:make-battle-config", Test_Adventure_MakeBattleConfig},
         {"adventure:enter-node", Test_Adventure_EnterNode},
@@ -223,8 +233,14 @@ int main(int argc, char** argv) {
         {"adventure:reward-deterministic", Test_Adventure_RewardDeterministic},
         {"adventure:choose-card", Test_Adventure_ChooseCard},
         {"adventure:choose-relic", Test_Adventure_ChooseRelic},
+        {"adventure:skip-card", Test_Adventure_SkipCardReward},
+        {"adventure:skip-relic", Test_Adventure_SkipRelicReward},
         {"adventure:treasure-draw", Test_Adventure_TreasureDraw},
         {"adventure:reward-semantics", Test_Adventure_RewardSemantics},
+        {"reward:card-provider", Test_Reward_CardProvider},
+        {"reward:relic-provider", Test_Reward_RelicProvider},
+        {"reward:team-provider", Test_Reward_TeamProvider},
+        {"reward:team-errors", Test_Reward_TeamErrors},
         {"adventure:full-chapter", Test_Adventure_FullChapter},
         {"adventure:snapshot-roundtrip", Test_Adventure_SnapshotRoundtrip},
         {"adventure:snapshot-reward", Test_Adventure_SnapshotReward},

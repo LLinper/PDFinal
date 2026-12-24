@@ -240,7 +240,7 @@ public:
         art::Panel(*this, {480,57}, {916,76});
         const bool enabled = enter_ && !choices_.empty();
         const char* hint = run.outcome != core::RunOutcome::Ongoing ? "章节已结束" :
-            run.reward.pending ? "请先领取奖励" : !enabled ? "暂无可进入的节点" :
+            run.reward.pending ? "请先处理奖励" : !enabled ? "暂无可进入的节点" :
             "W / A 上一处     S / D 下一处     或点击节点选择";
         Text(hint, {308,57}, 18, art::kText);
         art::Panel(*this, {697,57}, confirm_.size, enabled ?

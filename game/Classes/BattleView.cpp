@@ -6,6 +6,7 @@
 #include <cmath>
 #include <deque>
 #include <optional>
+#include <tuple>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +14,7 @@
 #include <cocos2d.h>
 
 #include "BattleLog.h"
+#include "LanStageHud.h"
 #include "DemoArt.h"
 #include "RelicBar.h"
 #include "Scenes.h"
@@ -27,13 +29,42 @@ using core::ActorId;
 using core::EventType;
 using core::TargetKind;
 using std::to_string;
-constexpr auto kEnemy = core::kEnemyActorBase;
+constexpr auto kFirstEnemy = core::kEnemyActorBase;
 constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
 const Color3B gold{255, 212, 125}, ivory{255, 241, 212}, jade{134, 235, 216}, red{255, 154, 118};
 const Color4F bronze{0.66f, 0.46f, 0.24f, 1}, amber{1, 0.78f, 0.37f, 1};
 const Color4F ink{0.09f, 0.065f, 0.068f, 0.96f};
 const Rect kEnd{812, 89, 133, 51}, kExit{843, 559, 106, 33};
 const Rect kLog{718, 559, 115, 33};
+const Rect kDraw{11,22,140,36}, kDiscard{809,22,140,36};
+const Rect kPrev{246,96,130,36}, kNext{584,96,130,36}, kClose{623,454,110,34};
+const Rect kStay{298,215,166,40}, kQuit{496,215,166,40};
+enum class Panel { None, Draw, Discard, Exit };
+
+struct PileRow {
+    std::string name;
+    int cost;
+    bool attack;
+    int copies;
+};
+
+// Build a separate, sorted summary. No pile indices or live card pointers reach the UI.
+std::vector<PileRow> PileRows(const core::ActorState& owner, bool draw) {
+    const auto* pile = draw ? owner.draw : owner.discard;
+    const auto count = draw ? owner.drawCount : owner.discardCount;
+    std::vector<PileRow> rows;
+    for (int i = 0; i < count; ++i) {
+        const auto& card = core::kCards[pile[i]];
+        auto row = std::find_if(rows.begin(), rows.end(),
+            [&](const PileRow& r) { return r.name == card.name; });
+        if (row == rows.end()) rows.push_back({card.name, card.cost, core::IsAttackCard(card), 1});
+        else ++row->copies;
+    }
+    std::sort(rows.begin(), rows.end(), [](const PileRow& a, const PileRow& b) {
+        return std::tie(a.cost, a.attack, a.name) < std::tie(b.cost, b.attack, b.name);
+    });
+    return rows;
+}
 
 Label* Write(Node& parent, const std::string& text, float size, Vec2 point,
              Color3B color = ivory) {
@@ -113,19 +144,20 @@ std::string Extra(const core::CardDef& card) {
 struct Seat {
     ActorId id;
     float x;
+    float width;
     Sprite* sprite = nullptr;
-    Rect Bounds() const { return {x - 106, 243, 212, 302}; }
+    Rect Bounds() const { return {x - width/2, 243, width, 302}; }
 };
 
 class BattleView final : public Scene {
 public:
     explicit BattleView(core::World world, BattleFinished onFinish = {}, std::function<void()> onLeave = {})
         : practice_(std::move(world)), onFinish_(std::move(onFinish)), onLeave_(std::move(onLeave)) {}
-    explicit BattleView(std::unique_ptr<net::BattleSession> session)
-        : session_(std::move(session)) {}
+    explicit BattleView(std::unique_ptr<net::BattleSession> session, bool confirmExit)
+        : session_(std::move(session)), panel_(confirmExit ? Panel::Exit : Panel::None) {}
 
     bool init() override {
-        if (!Scene::init() || !World().IsValid() || State().enemyCount != 1) return false;
+        if (!Scene::init() || !World().IsValid() || State().enemyCount > 3) return false;
         setName("战斗");
         art::Backdrop(*this, art::kArena);
         art::Panel(*this, {480, 300}, {960, 600}, {16, 9, 16, 60});
@@ -133,15 +165,23 @@ public:
         art::Panel(*this, {480, 552}, {960, 2}, {179, 131, 66, 255});
         art::Panel(*this, {480, 116}, {960, 232}, {23, 16, 20, 237});
         art::Panel(*this, {480, 234}, {960, 2}, {179, 131, 66, 255});
-        if (session_) seats_ = {{0, 154}, {1, 403}, {kEnemy, 754}};
-        else seats_ = {{0, 232}, {kEnemy, 728}};
+        // Players and enemies occupy separate, non-contiguous actor ranges.
+        const int count = State().playerCount + State().enemyCount;
+        const float pitch = 944.f / count;
+        const float width = std::min(210.f, pitch - 10);
+        for (int i = 0; i < count; ++i) {
+            const bool ally = i < State().playerCount;
+            const auto id = static_cast<ActorId>(ally ? core::kPlayerActorBase + i :
+                                                kFirstEnemy + i - State().playerCount);
+            seats_.push_back({id, 8 + (i + 0.5f) * pitch, width});
+        }
         for (auto& seat : seats_) {
             auto* shadow = DrawNode::create();
             shadow->drawSolidCircle({seat.x, 311}, 69, 0, 52, 1, 0.13f, {0,0,0,0.48f});
             addChild(shadow);
             const auto& actor = Actor(seat.id);
             const char* image = nullptr;
-            if (seat.id == kEnemy) {
+            if (IsEnemy(seat.id)) {
                 if (actor.enemyId == 0) image = art::kEnemy;
             } else if (actor.characterId < 2) {
                 image = actor.characterId == 0 ? art::kWarrior : art::kMage;
@@ -151,9 +191,11 @@ public:
             }
             if (!seat.sprite) {
                 Plate(*this, {seat.x, 404}, 151, 166);
-                Write(*this, Name(seat.id), 24, {seat.x, 404}, seat.id == kEnemy ? red : jade);
+                Write(*this, Name(seat.id), 24, {seat.x, 404}, IsEnemy(seat.id) ? red : jade);
             }
         }
+        overlay_ = Node::create();
+        addChild(overlay_, 20);
         hud_ = Node::create();
         addChild(hud_);
         if (auto* relics = CreateRelicBar(Me(), Player())) {
@@ -172,7 +214,8 @@ public:
         mouse->onMouseMove = [this](EventMouse* e) { Point({e->getCursorX(), e->getCursorY()}, false); };
         mouse->onMouseDown = [this](EventMouse* e) {
             if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_RIGHT) {
-                if (log_->isVisible()) ToggleLog();
+                if (panel_ != Panel::None) OpenPanel(Panel::None);
+                else if (log_->isVisible()) ToggleLog();
                 else Cancel();
             }
             if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_LEFT)
@@ -181,7 +224,34 @@ public:
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
         schedule([this](float dt) { Tick(dt); }, 0.03f, "battle");
         Render();
+        if (panel_ == Panel::Exit) RenderPanel();
         return true;
+    }
+
+    // Runs on an isolated World before the regular scene route smoke.
+    bool SmokeControls() {
+        if (seats_.size() != 5 || !Player().handCount) return false;
+        for (std::size_t i = 1; i < seats_.size(); ++i)
+            if (seats_[i-1].Bounds().intersectsRect(seats_[i].Bounds())) return false;
+        const auto checksum = World().Save().checksum;
+        Press(Key::KEY_Q);
+        const auto rows = PileRows(Player(), true);
+        if (panel_ != Panel::Draw || rows.size() != 1 || rows[0].copies != Player().drawCount) return false;
+        Press(Key::KEY_ENTER);
+        Press(Key::KEY_E);
+        if (panel_ != Panel::Discard || !PileRows(Player(), false).empty()) return false;
+        Press(Key::KEY_ESCAPE);
+        if (panel_ != Panel::None || World().Save().checksum != checksum) return false;
+        Press(Key::KEY_ENTER);
+        if (!selected_ || target_ != kFirstEnemy) return false;
+        Press(Key::KEY_A);
+        if (target_ != kFirstEnemy + 2) return false;
+        Press(Key::KEY_D);
+        if (target_ != kFirstEnemy) return false;
+        const auto hp = Actor(kFirstEnemy + 1).hp;
+        Point({seats_[3].x, 400}, true);
+        return Actor(kFirstEnemy + 1).hp < hp && Actor(kFirstEnemy).hp == Actor(kFirstEnemy).maxHp &&
+               Actor(kFirstEnemy + 2).hp == Actor(kFirstEnemy + 2).maxHp;
     }
 
     void SmokeKey(bool attack) {
@@ -215,15 +285,25 @@ private:
         return !closing_ && !Pending() && events_.empty() && time_ <= 0 &&
                State().outcome == core::Outcome::Ongoing && !Player().hasEndedTurn && Player().hp > 0;
     }
+    bool IsEnemy(ActorId id) const {
+        return id >= kFirstEnemy && id < kFirstEnemy + State().enemyCount;
+    }
+    ActorId FirstEnemy() const {
+        for (const auto& s : seats_) if (IsEnemy(s.id) && Actor(s.id).hp > 0) return s.id;
+        return core::kNoActor;
+    }
     std::string Name(ActorId id) const {
-        if (id == kEnemy) return core::kEnemies[Actor(id).enemyId].name;
+        if (IsEnemy(id)) {
+            const std::string name = core::kEnemies[Actor(id).enemyId].name;
+            return State().enemyCount > 1 ? name + " " + to_string(id - kFirstEnemy + 1) : name;
+        }
         if (id < State().playerCount) return core::kCharacters[Actor(id).characterId].name;
         return "战场";
     }
 
     void DrawSeat(const Seat& seat) {
         const auto& a = Actor(seat.id);
-        const bool enemy = seat.id == kEnemy;
+        const bool enemy = IsEnemy(seat.id);
         const bool aimed = CanAct() && selected_ && target_ == seat.id;
         const float x = seat.x;
         if (seat.sprite) seat.sprite->setOpacity(a.hp > 0 ? 255 : 65);
@@ -240,34 +320,40 @@ private:
             mark->drawTriangle({x-10,512},{x+10,512},{x,500},line);
             hud_->addChild(mark);
         }
-        Plate(*hud_, {x, 274}, 210, 58, ink, aimed ? amber : bronze, aimed ? 2.f : 1.f);
+        Plate(*hud_, {x, 274}, seat.width, 58, ink, aimed ? amber : bronze, aimed ? 2.f : 1.f);
         const std::string title = (enemy ? "" : (seat.id == Me() ? "我方 · " : "队友 · ")) + Name(seat.id);
-        Write(*hud_, title, 16, {x-37,286}, enemy ? red : ivory);
+        auto* caption = Write(*hud_, title, 16, {x-30,286}, enemy ? red : ivory);
+        const float limit = seat.width - 68;
+        if (caption->getContentSize().width > limit) caption->setScale(limit / caption->getContentSize().width);
         Write(*hud_, "盾 " + to_string(a.shield), 15, {x+66,286}, jade);
-        art::Panel(*hud_, {x, 261}, {182, 17}, {58, 41, 42, 255});
-        const float fill = 182.0f * std::max<int>(0, a.hp) / a.maxHp;
-        if (fill > 0) art::Panel(*hud_, {x-91+fill/2,261}, {fill,17},
+        const float bar = seat.width - 22;
+        art::Panel(*hud_, {x, 261}, {bar, 17}, {58, 41, 42, 255});
+        const float fill = bar * std::max<int>(0, a.hp) / a.maxHp;
+        if (fill > 0) art::Panel(*hud_, {x-bar/2+fill/2,261}, {fill,17},
                                 enemy ? Color4B{161,56,43,255} : Color4B{29,112,101,255});
         Write(*hud_, to_string(a.hp) + " / " + to_string(a.maxHp), 14, {x,262});
         std::string info;
-        if (enemy) {
+        if (enemy && a.hp > 0 && a.intent < core::kIntentCount) {
             const auto& intent = core::kIntents[a.intent];
             info = std::string("意图  ") + intent.name;
             if (intent.effectCount && intent.effects[0].pct == 0)
                 info += " " + to_string(intent.effects[0].amount);
             if (a.intentTarget < State().playerCount && intent.target == TargetKind::SingleEnemy)
                 info += "  →  " + Name(a.intentTarget);
-        } else {
-            info = a.hasEndedTurn ? "已结束回合" : "能量 " + to_string(a.energy);
+        } else if (!enemy) {
+            info = a.hasEndedTurn ? "已结束回合" :
+                   seat.id == Me() && Pending() ? "等待主机" : "行动中  ·  能量 " + to_string(a.energy);
         }
         for (const auto& status : a.status)
             if (status.layers > 0) info += "   " + Status(status.id) + to_string(status.layers);
         if (a.hp <= 0) info = "已倒下";
-        if (aimed) info = enemy ? "点击此处攻击" : "点击此处支援";
         auto* label = Write(*hud_, info, 15, {x,529}, aimed ? gold : enemy ? red : jade);
         float width = label->getContentSize().width;
-        if (width > 240) label->setScale(240 / width);
-        Plate(*hud_, {x,529}, std::min(240.f,width)+28, 30, ink, aimed ? amber : bronze)
+        const float maxText = seat.width - 20;
+        if (width > maxText) label->setScale(maxText / width);
+        const auto badge = enemy ? ink : a.hp <= 0 ? Color4F{0.3f,0.09f,0.08f,1} :
+                           a.hasEndedTurn ? ink : Color4F{0.04f,0.23f,0.22f,1};
+        Plate(*hud_, {x,529}, std::min(maxText,width)+20, 30, badge, aimed ? amber : bronze)
             ->setLocalZOrder(-1);
     }
 
@@ -303,7 +389,7 @@ private:
             if (sprite && card.id == 9) sprite->setColor({138,255,160});
             if (sprite && (card.id == 12 || card.id == 11)) sprite->setColor({140,200,255});
         } else {
-            Write(*node, "抽牌", 20, {0,14}, gold);
+            Write(*node, card.name, 18, {0,14}, gold);
         }
         Plate(*node, {0,65}, 107, 26, {0.15f,0.09f,0.07f,1});
         auto* gem = DrawNode::create();
@@ -331,26 +417,30 @@ private:
         const auto& card = Card(i);
         const std::string name = std::string(card.name) + "    ";
         if (card.cost > Player().energy) return name + "能量不足";
-        const ActorId id = selected_ ? target_ : kEnemy;
+        const ActorId id = selected_ ? target_ : FirstEnemy();
         const auto d = World().PreviewDamage(Me(), card.id, id);
         if (d.valid) {
-            return name + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
+            const auto prefix = TargetOf(card) == TargetKind::SingleEnemy ?
+                Name(id) + "  " : "全体敌人 · " + Name(id) + " 预览  ";
+            return name + prefix + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
                 "    掉血 " + to_string(d.hpLost) + (d.lethal ? "    可击败" : Extra(card)) +
-                (selected_ ? "     |     点击立绘确认，右键取消" :
+                (selected_ ? "     |     A/D 切换，点击敌人或 Enter 确认" :
                  TargetOf(card) == TargetKind::SingleEnemy ? "     |     点击选牌" : "     |     点击打出");
         }
         const auto support = World().PreviewSupport(Me(), card.id, selected_ ? id : core::kNoActor,
                                                     selected_ ? id : Me());
-        return name + SupportText(support) + (selected_ ? "    点击队友确认" : "    点击打出");
+        return name + SupportText(support) + (selected_ ? "    点击友方或 Enter 确认" : "    点击打出");
     }
 
     void Render() {
         hud_->removeAllChildren();
-        const auto mode = session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
+        const auto mode = session_ && session_->Chapter()
+            ? "冒险 " + to_string(session_->Chapter()->node+1) + "/7"
+            : session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
         Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
               18, {108,577}, gold);
         Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {577,577});
-        Button(*hud_, kExit, onLeave_ ? "返回地图" : "返回菜单", false, true);
+        Button(*hud_, kExit, session_ ? "退出房间" : onLeave_ ? "返回地图" : "返回菜单", false, true);
         Button(*hud_, kLog, "日志  L", false, true);
         for (const auto& seat : seats_) DrawSeat(seat);
         Write(*hud_, Hint(), 16, {480,218}, selected_ ? gold : ivory);
@@ -361,11 +451,60 @@ private:
         hud_->addChild(orb);
         Write(*hud_, "能 量", 14, {81,132}, jade);
         Write(*hud_, to_string(Player().energy), 34, {81,102});
-        Write(*hud_, "抽牌堆  " + to_string(Player().drawCount), 16, {81,40}, gold);
-        Write(*hud_, "弃牌堆  " + to_string(Player().discardCount), 16, {878,40}, gold);
+        Button(*hud_, kDraw, "抽牌堆  " + to_string(Player().drawCount) + "   Q", false, true);
+        Button(*hud_, kDiscard, "弃牌堆  " + to_string(Player().discardCount) + "   E", false, true);
         for (int i = 0; i < Player().handCount; ++i) DrawCard(i);
         Button(*hud_, kEnd, !CanAct() ? "等待中" : selected_ ? "取消选牌" : "结束回合",
                focus_ == Player().handCount || (CanAct() && !Player().energy), CanAct());
+    }
+
+    void OpenPanel(Panel panel) {
+        panel_ = panel;
+        page_ = 0;
+        RenderPanel();
+    }
+
+    void RenderPanel() {
+        overlay_->removeAllChildren();
+        if (panel_ == Panel::None) return;
+        auto& layer = *overlay_;
+        layer.addChild(LayerColor::create({8, 6, 12, 185}, 960, 600));
+        if (panel_ == Panel::Exit) {
+            Plate(layer, {480,300}, 508, 236, ink, amber);
+            Write(layer, "退出房间？", 27, {480,365}, gold);
+            Write(layer, "退出会中止本轮并断开队友", 19, {480,304});
+            Button(layer, kStay, "继续战斗  Esc", true, true);
+            Button(layer, kQuit, "确认退出  Enter", false, true);
+            return;
+        }
+        const bool draw = panel_ == Panel::Draw;
+        const auto rows = PileRows(Player(), draw);
+        constexpr int perPage = 7;
+        const int pages = std::max(1, (static_cast<int>(rows.size()) + perPage - 1) / perPage);
+        page_ = std::clamp(page_, 0, pages - 1);
+        Plate(layer, {480,300}, 548, 466, ink, amber);
+        Write(layer, draw ? "我的抽牌堆" : "我的弃牌堆", 24, {335,477}, gold);
+        Button(layer, kClose, "关闭  Esc", false, true);
+        Write(layer, "按费用与类型排列    ·    仅显示构成", 16, {480,434}, jade);
+        if (rows.empty()) Write(layer, "暂无卡牌", 21, {480,300});
+        for (int i = 0; i < perPage; ++i) {
+            const int index = page_ * perPage + i;
+            if (index >= static_cast<int>(rows.size())) break;
+            const auto& row = rows[index];
+            const float y = 392.f - 37.f * i;
+            if (i % 2 == 0) art::Panel(layer, {480,y}, {472,34}, {65,48,39,230});
+            Write(layer, to_string(row.cost) + " 费", 16, {292,y}, gold);
+            Write(layer, row.attack ? "攻击" : "技能", 16, {383,y}, row.attack ? red : jade);
+            Write(layer, row.name + " × " + to_string(row.copies), 18, {568,y});
+        }
+        Button(layer, kPrev, "上一页  A", false, page_ > 0);
+        Button(layer, kNext, "下一页  D", false, page_ + 1 < pages);
+        Write(layer, to_string(page_ + 1) + " / " + to_string(pages), 16, {480,114});
+    }
+
+    void RequestExit() {
+        if (session_) OpenPanel(Panel::Exit);
+        else Leave();
     }
 
     void Cancel() {
@@ -394,13 +533,13 @@ private:
             return;
         }
         selected_ = i;
-        target_ = kind == TargetKind::SingleEnemy ? kEnemy : Me();
+        target_ = kind == TargetKind::SingleEnemy ? FirstEnemy() : Me();
         Render();
     }
 
     bool ValidTarget(ActorId id) const {
-        return selected_ && Actor(id).hp > 0 &&
-               ((TargetOf(Card(*selected_)) == TargetKind::SingleEnemy) == (id == kEnemy));
+        return selected_ && (IsEnemy(id) || id < State().playerCount) && Actor(id).hp > 0 &&
+               ((TargetOf(Card(*selected_)) == TargetKind::SingleEnemy) == IsEnemy(id));
     }
 
     void Confirm() {
@@ -415,9 +554,21 @@ private:
 
     void Point(Vec2 p, bool click) {
         if (closing_) return;
+        if (panel_ != Panel::None) {
+            if (!click) return;
+            if (panel_ == Panel::Exit) {
+                if (kQuit.containsPoint(p)) Leave("已退出房间");
+                else if (kStay.containsPoint(p)) OpenPanel(Panel::None);
+            } else if (kClose.containsPoint(p)) OpenPanel(Panel::None);
+            else if (kPrev.containsPoint(p)) { --page_; RenderPanel(); }
+            else if (kNext.containsPoint(p)) { ++page_; RenderPanel(); }
+            return;
+        }
         if (log_->isVisible()) return;
+        if (click && kDraw.containsPoint(p)) { OpenPanel(Panel::Draw); return; }
+        if (click && kDiscard.containsPoint(p)) { OpenPanel(Panel::Discard); return; }
         if (click && kLog.containsPoint(p)) { ToggleLog(); return; }
-        if (click && kExit.containsPoint(p)) { Leave(); return; }
+        if (click && kExit.containsPoint(p)) { RequestExit(); return; }
         if (!CanAct()) return;
         if (selected_) {
             for (const auto& seat : seats_) {
@@ -452,6 +603,22 @@ private:
 
     void Press(Key key) {
         if (closing_) return;
+        if (panel_ == Panel::Exit) {
+            if (key == Key::KEY_ENTER || key == Key::KEY_F) Leave("已退出房间");
+            else if (key == Key::KEY_ESCAPE || key == Key::KEY_G) OpenPanel(Panel::None);
+            return;
+        }
+        if (!log_->isVisible() && (key == Key::KEY_Q || key == Key::KEY_E)) {
+            const auto next = key == Key::KEY_Q ? Panel::Draw : Panel::Discard;
+            OpenPanel(panel_ == next ? Panel::None : next);
+            return;
+        }
+        if (panel_ != Panel::None) {
+            if (key == Key::KEY_ESCAPE || key == Key::KEY_G) OpenPanel(Panel::None);
+            else if (key == Key::KEY_A || key == Key::KEY_LEFT_ARROW) { --page_; RenderPanel(); }
+            else if (key == Key::KEY_D || key == Key::KEY_RIGHT_ARROW) { ++page_; RenderPanel(); }
+            return;
+        }
         if (key == Key::KEY_L) { ToggleLog(); return; }
         if (log_->isVisible()) {
             if (key == Key::KEY_ESCAPE || key == Key::KEY_G) ToggleLog();
@@ -461,7 +628,7 @@ private:
         }
         if (key == Key::KEY_G || key == Key::KEY_ESCAPE) {
             if (selected_) Cancel();
-            else Leave();
+            else RequestExit();
             return;
         }
         if (!CanAct()) return;
@@ -474,8 +641,13 @@ private:
         const bool prev = key == Key::KEY_A || key == Key::KEY_W;
         if (!prev && key != Key::KEY_D && key != Key::KEY_S) return;
         if (selected_) {
-            for (const auto& seat : seats_)
-                if (seat.id != target_ && ValidTarget(seat.id)) { target_ = seat.id; break; }
+            const auto n = seats_.size();
+            std::size_t pos = 0;
+            while (pos < n && seats_[pos].id != target_) ++pos;
+            for (std::size_t i = 1; i <= n; ++i) {
+                const auto id = seats_[(pos + (prev ? n - i : i)) % n].id;
+                if (ValidTarget(id)) { target_ = id; break; }
+            }
         } else {
             const int n = Player().handCount + 1;
             focus_ = focus_ < 0 ? (prev ? n-1 : 0) : (focus_ + (prev ? n-1 : 1)) % n;
@@ -510,6 +682,7 @@ private:
         }
         if (tick.appliedEvents) {
             Queue(tick.appliedEvents->data(), tick.appliedEvents->size());
+            if (panel_ != Panel::None) RenderPanel();
             if (selected_ && (*selected_ >= Player().handCount || Player().hp <= 0 ||
                               Player().hasEndedTurn || !ValidTarget(target_))) {
                 selected_.reset();
@@ -592,7 +765,7 @@ private:
         Plate(*tile, {0,0}, 106, 114, ink, amber);
         Write(*tile, Name(e.source), 14, {0,39}, jade);
         if (auto* path = Picture(e.card)) art::Place(*tile,path,{0,2},{82,48});
-        else Write(*tile, "抽牌", 16, {0,2});
+        else Write(*tile, core::IsAttackCard(card) ? "攻击" : "技能", 16, {0,2});
         Write(*tile, card.name, 18, {0,-36}, gold);
         tile->setScale(0.6f);
         tile->runAction(Sequence::create(
@@ -623,7 +796,7 @@ private:
         message_ = EffectMessage(e);
         for (const auto& seat : seats_) {
             if (seat.id == e.source && hit && e.source != e.target && seat.sprite) {
-                const Vec2 step{seat.id == kEnemy ? -32.f : 32.f, 4};
+                const Vec2 step{IsEnemy(seat.id) ? -32.f : 32.f, 4};
                 seat.sprite->runAction(Sequence::create(MoveBy::create(0.1f,step),
                     MoveBy::create(0.18f,-step), nullptr));
             }
@@ -677,6 +850,11 @@ private:
             onFinish_(State());
             return;
         }
+        if (session_ && session_->Chapter()) {
+            auto* stage = CreateLanStageScene(std::move(session_));
+            Director::getInstance()->replaceScene(stage ? stage : CreateMainMenu("无法打开联机阶段"));
+            return;
+        }
         auto* scene = Scene::create();
         scene->setName(session_ ? "联机结算" : "单机结算");
         art::Backdrop(*scene, art::kResult);
@@ -720,6 +898,9 @@ private:
     BattleLog* log_ = nullptr;
     std::vector<Seat> seats_;
     Node* hud_ = nullptr;
+    Node* overlay_ = nullptr;
+    Panel panel_ = Panel::None;
+    int page_ = 0;
     int focus_ = -1;
     std::optional<int> selected_;
     ActorId target_ = core::kNoActor;
@@ -747,6 +928,27 @@ bool DriveChapterBattle(cocos2d::Scene* scene, bool attack) {
     return true;
 }
 
+bool VerifyBattleControls() {
+    core::BattleConfig config;
+    config.playerCount = 2;
+    config.enemyCount = 3;
+    // Use a low-cost single-target attack throughout, independent of shuffle order.
+    core::CardId attack = 0;
+    while (attack < core::kCardCount && (!core::IsAttackCard(core::kCards[attack]) ||
+           TargetOf(core::kCards[attack]) != TargetKind::SingleEnemy || core::kCards[attack].cost > 1))
+        ++attack;
+    if (attack == core::kCardCount) return false;
+    for (int i = 0; i < config.playerCount; ++i) {
+        config.players[i].deckCount = 10;
+        std::fill_n(config.players[i].deck, 10, attack);
+    }
+    auto* view = new BattleView(core::World::Create(config, 1));
+    if (!Open(view)) return false;
+    const bool ok = view->SmokeControls();
+    CCLOG("battle-ui smoke: %s", ok ? "OK" : "failed");
+    return ok;
+}
+
 Scene* CreatePractice(std::uint8_t character) {
     if (character >= core::kCharacterCount || character > 1) return CreateMainMenu("角色不可用");
     core::BattleConfig config;
@@ -769,8 +971,8 @@ Scene* CreateChapterBattle(core::World world, BattleFinished onFinish, std::func
     return Open(new BattleView(std::move(world), std::move(onFinish), std::move(onLeave)));
 }
 
-Scene* CreateBattleView(std::unique_ptr<net::BattleSession> session) {
-    return session ? Open(new BattleView(std::move(session))) : nullptr;
+Scene* CreateBattleView(std::unique_ptr<net::BattleSession> session, bool confirmExit) {
+    return session ? Open(new BattleView(std::move(session),confirmExit)) : nullptr;
 }
 
 }  // namespace game

@@ -16,7 +16,7 @@
 
 - 主菜单选「单机冒险」。选角页有战士、法师、修女、守卫四个角色，默认战士、种子 `1`；种子可以留默认或用数字键输入。
 - 地图是一章 3 层、8 个节点，完整路线经过 6 个节点。打完战斗、领完奖励后回到地图，血量（不自动回血）、牌组和遗物跨战斗继承。
-- 普通战斗胜利且牌组未满时，从三张牌里必选一张；进入宝箱节点时，从三件遗物里必选一件。未领奖励不能离开地图继续推进。
+- 普通战斗胜利且牌组未满时，从三张牌里选一张或正式跳过；进入宝箱节点时，从三件遗物里选一件或正式跳过。未处理奖励不能离开地图继续推进。
 - 战斗中点「返回地图」或按 `G / Esc` 可退出未分胜负的战斗；章节控制器会恢复到进入该节点前的存档。任一战斗战败或击败首领后进入结算。
 - 结算页显示胜利或失败、累计回合和剩余生命；可以回主菜单，也可以「再来一局」保留角色重开。
 
@@ -53,10 +53,10 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 | `core/` | 规则层静态库：`include/core/` 公共头 + `src/` 实现 | 已实现：战斗、牌堆、内容表、冒险、快照 |
 | `game/` | cocos2d-x 表现层：`Classes/` + `Resources/` | 已实现：单机章节、练习战斗、联机界面；含 11 张美术与中文字体 |
 | `net/` | 局域网联机：协议帧 / 字段、LAN 会话、双人战斗会话 | 已实现，2 人主机权威 |
-| `tests/` | 控制台测试程序 + `run_lan_smoke.ps1` | 13 个 `test_*.cpp`；两配置 116 条用例全通过（K1 + V2 补正） |
+| `tests/` | 控制台测试程序 + `run_lan_smoke.ps1` | 14 个 `test_*.cpp`；两配置 122 条用例全通过（K1 + 联机奖励接口 + S1） |
 | `proj.win32/` | VS 解决方案和 4 个工程 | `core`、`net`、`tests`、`game` 都在 `PDFinal.sln` 中 |
 | `docs/` | 接口契约、规则定稿、内容表、核对过的架构图 | 已定稿，入口见 [docs/README.md](docs/README.md) |
-| `ai-logs/` | 人机对话 → 落地改动的可追溯记录 | 35 篇日志 + 索引 |
+| `ai-logs/` | 人机对话 → 落地改动的可追溯记录 | 38 篇日志 + 索引 |
 | `third_party/` | 引擎获取、许可证说明 | 引擎本体不入 git |
 
 架构与调用关系见 [docs/README.md](docs/README.md) 所链接的两张图；改代码前先读 [docs/01_接口约定.md](docs/01_接口约定.md) 和 [docs/02_设计定稿_规则与实现方案.md](docs/02_设计定稿_规则与实现方案.md)。
@@ -101,7 +101,7 @@ $LASTEXITCODE
 $LASTEXITCODE
 ```
 
-两配置的期望输出都是 `116 run, 0 placeholders, 8212 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
+两配置的期望输出都是 `122 run, 0 placeholders, 8386 checks, 0 failed`，退出码 0。`tests.exe --protocol` 只跑协议组，无参数跑全量；测试不依赖引擎。
 
 ### 5. 启动游戏、场景冒烟和 LAN 冒烟
 
@@ -144,7 +144,7 @@ LAN 自动冒烟在已经构建的 `tests.exe` 上跑，不需要打开游戏窗
 | `game/Classes/BattleView.cpp` | `CreateChapterBattle` / `CreateBattleView` | 战斗呈现、输入、事件动画和日志；不自算规则 |
 | `game/Classes/Scenes.cpp` | `CreateMainMenu`、`VerifySceneRoutes` | 主菜单路由与 `--scene-smoke` 驱动 |
 | `net/LanSession.cpp`、`net/BattleSession.cpp` | `LanSession`、`BattleSession` | 握手/准备、主机权威结算、快照下发、拒绝与断线 |
-| `tests/main.cpp` | `cases[]` | 116 条用例清单；按名字即可找对应测试文件 |
+| `tests/main.cpp` | `cases[]` | 120 条用例清单；按名字即可找对应测试文件 |
 
 规格的权威来源是 `docs/01`（接口）和 `docs/02`（规则）；`core/include/core/` 是公共头，`Adventure` 与 `World` 都已实现，不再是空桩。修改签名、字段或错误码必须先改契约再改实现和用例。
 

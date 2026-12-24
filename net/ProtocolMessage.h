@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "ProtocolFrame.h"
+#include "LanChapter.h"
 #include "core/Core.h"
 
 namespace net {
@@ -53,7 +54,22 @@ struct Response {
     std::optional<BattleUpdate> update;
 };
 
-using Message = std::variant<Hello, HelloAck, Ready, BattleStart, Request, Response>;
+struct ChapterRequest {
+    static constexpr MessageType type = MessageType::ChapterRequest;
+    ChapterInput input;
+    std::uint32_t serial = 0;
+};
+
+// Public progress plus only the guest's pending choices. No run deck, host offer or RNG.
+struct ChapterSync {
+    static constexpr MessageType type = MessageType::ChapterSync;
+    std::uint32_t revision = 0;
+    ChapterState state;
+    std::optional<core::Snapshot> battle;
+};
+
+using Message = std::variant<Hello, HelloAck, Ready, BattleStart, Request, Response,
+                             ChapterRequest, ChapterSync>;
 
 enum class PayloadError {
     None,

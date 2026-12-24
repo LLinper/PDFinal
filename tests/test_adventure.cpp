@@ -455,6 +455,7 @@ void Test_Adventure_FullChapter() {
 
         CHECK(adventure.EnterNode(0).code == RunCode::RunOver);
         CHECK(adventure.ChooseReward(0).code == RunCode::RunOver);
+        CHECK(adventure.SkipReward().code == RunCode::RunOver);
     }
 }
 
@@ -554,6 +555,99 @@ void Test_Adventure_ChooseCard() {
 
     // S00 后可以走 S01；奖励界面不再弹第二次。
     CHECK(adventure.EnterNode(1).code == RunCode::Ok);
+}
+
+void Test_Adventure_SkipCardReward() {
+    Adventure invalid;
+    CHECK(invalid.SkipReward().code == RunCode::InternalError);
+
+    Adventure adventure = Adventure::Create(0, 12345);
+    CHECK(adventure.IsValid());
+    if (!adventure.IsValid()) return;
+
+    CHECK(adventure.SkipReward().code == RunCode::NotPending);
+    CHECK(adventure.EnterNode(0).code == RunCode::Ok);
+    BattleState final{};
+    if (!MakeFinalBattleState(adventure, Outcome::Victory, 30, final)) return;
+    CHECK(adventure.ApplyBattleResult(final).code == RunCode::Ok);
+
+    const RunState& state = adventure.State();
+    CHECK(state.reward.pending);
+    CHECK(state.reward.kind == RewardKind::Card);
+    CHECK(state.reward.count == 3);
+    const std::uint16_t oldDeckCount = state.deckCount;
+    const std::uint8_t oldRelicCount = state.relicCount;
+    const std::uint32_t oldRngState = state.rngState;
+
+    CHECK(adventure.SkipReward().code == RunCode::Ok);
+    CHECK(!state.reward.pending);
+    CHECK(state.reward.count == 0);
+    CHECK(state.deckCount == oldDeckCount);
+    CHECK(state.relicCount == oldRelicCount);
+    CHECK(state.rngState == oldRngState);
+    CHECK(state.outcome == RunOutcome::Ongoing);
+    CHECK(adventure.SkipReward().code == RunCode::NotPending);
+    CHECK(adventure.ChooseReward(0).code == RunCode::NotPending);
+
+    const RunSnapshot snapshot = adventure.Save();
+    Adventure restored;
+    const bool loaded = restored.Load(snapshot);
+    CHECK(loaded);
+    if (loaded) {
+        CHECK(!restored.State().reward.pending);
+        CHECK(restored.State().deckCount == oldDeckCount);
+        CHECK(restored.Save().checksum == snapshot.checksum);
+    }
+
+    // 跳过也算完成本次选择，S00 后可以正常进入 S01。
+    CHECK(adventure.EnterNode(1).code == RunCode::Ok);
+    CHECK(adventure.State().currentNode == 1);
+}
+
+void Test_Adventure_SkipRelicReward() {
+    Adventure adventure = Adventure::Create(0, 12345);
+    CHECK(adventure.IsValid());
+    if (!adventure.IsValid()) return;
+
+    const std::uint8_t beforeChest[4] = {0, 1, 2, 5};
+    for (std::uint8_t node : beforeChest) {
+        CHECK(adventure.EnterNode(node).code == RunCode::Ok);
+        CHECK(WinCurrentBattle(adventure, 30, 0));
+    }
+    CHECK(adventure.EnterNode(6).code == RunCode::Ok);
+    const RunState& state = adventure.State();
+    CHECK(state.reward.pending);
+    CHECK(state.reward.kind == RewardKind::Relic);
+    CHECK(state.reward.count == 3);
+
+    const std::uint16_t oldDeckCount = state.deckCount;
+    const std::uint8_t oldRelicCount = state.relicCount;
+    const std::uint32_t oldRngState = state.rngState;
+    CHECK(adventure.SkipReward().code == RunCode::Ok);
+    CHECK(!state.reward.pending);
+    CHECK(state.reward.count == 0);
+    CHECK(state.deckCount == oldDeckCount);
+    CHECK(state.relicCount == oldRelicCount);
+    CHECK(state.rngState == oldRngState);
+    CHECK(adventure.SkipReward().code == RunCode::NotPending);
+    CHECK(adventure.ChooseReward(0).code == RunCode::NotPending);
+
+    // 跳过一个宝箱后，遗物少于“初始+宝箱数”仍是合法快照。
+    const RunSnapshot snapshot = adventure.Save();
+    Adventure restored;
+    const bool loaded = restored.Load(snapshot);
+    CHECK(loaded);
+    if (loaded) {
+        CHECK(!restored.State().reward.pending);
+        CHECK(restored.State().relicCount == oldRelicCount);
+        CHECK(restored.Save().checksum == snapshot.checksum);
+    }
+
+    CHECK(adventure.EnterNode(7).code == RunCode::Ok);
+    const BattleConfig config = adventure.MakeBattleConfig();
+    CHECK(config.enemyCount == 1);
+    CHECK(config.players[0].relicCount == oldRelicCount);
+    CHECK(config.players[0].deckCount == oldDeckCount);
 }
 
 // §6.3、§9 第 7 条：只有未满的牌组才发奖励、消耗随机数。

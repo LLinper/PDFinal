@@ -1,7 +1,7 @@
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Debug',
-    [ValidateSet('Handshake', 'Battle', 'Disconnect')]
+    [ValidateSet('Handshake', 'Battle', 'Disconnect', 'Chapter', 'ChapterLoss', 'RewardDrop', 'ReadyDrop')]
     [string]$Scenario = 'Handshake'
 )
 
@@ -10,6 +10,10 @@ $exe = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "../bin/$Configuratio
 $mode = @{
     Handshake = '--lan'
     Battle = '--lan-battle'
+    ChapterLoss = '--lan-chapter-loss'
+    Chapter = '--lan-chapter'
+    RewardDrop = '--lan-reward-drop'
+    ReadyDrop = '--lan-ready-drop'
     Disconnect = '--lan-drop'
 }[$Scenario]
 
@@ -69,6 +73,25 @@ try {
             }
             Write-Output "Matched $($steps + 1) serialized snapshots."
             Write-Output $hostLog[-1]
+        }
+        'ChapterLoss' {
+            if ($hostLog.Count -ne 2 -or $hostLog[-1] -notmatch '^node=0 phase=4 .*hp=0,0 ') { throw 'Team defeat failed' }
+            Write-Output 'Team defeat OK'
+        }
+        'Chapter' {
+            $route = ($hostLog | ForEach-Object { $_ -replace '^node=(\d) phase=(\d) .*$', '$1.$2' }) -join ','
+            if ($route -cne '0.0,0.2,0.3,1.0,1.2,1.3,2.2,2.3,3.0,3.2,3.3,4.0,4.2,4.3,5.3,6.0,6.4') {
+                throw "Unexpected chapter trace: $route"
+            }
+            Write-Output "Matched 17 chapter stages. $($hostLog[-1])"
+        }
+        'RewardDrop' {
+            if ($hostLog[-1] -ne 'disconnected' -or $hostLog[-2] -notmatch '^node=0 phase=2 ') { throw 'Reward disconnect failed' }
+            Write-Output 'Reward disconnect OK'
+        }
+        'ReadyDrop' {
+            if ($hostLog[-1] -ne 'disconnected' -or $hostLog[-2] -notmatch '^node=0 phase=3 ') { throw 'Ready disconnect failed' }
+            Write-Output 'Ready disconnect OK'
         }
         'Disconnect' {
             if ($hostLog.Count -ne 1 -or $hostLog[0] -cne 'disconnected') {

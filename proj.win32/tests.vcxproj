@@ -45,10 +45,12 @@
     <ClCompile Include="..\tests\test_turn.cpp" />
     <ClCompile Include="..\tests\test_snapshot.cpp" />
     <ClCompile Include="..\tests\test_adventure.cpp" />
+    <ClCompile Include="..\tests\test_reward.cpp" />
     <ClCompile Include="..\tests\test_chapter.cpp" />
     <ClCompile Include="..\tests\test_protocol.cpp" />
     <ClCompile Include="..\tests\test_protocol_messages.cpp" />
     <ClCompile Include="..\tests\test_lan_session.cpp" />
+    <ClCompile Include="..\tests\test_lan_chapter.cpp" />
     <ClCompile Include="..\tests\test_lan_battle.cpp" />
     <ClCompile Include="..\tests\test_content.cpp" />
     <ClCompile Include="..\tests\test_effects.cpp" />

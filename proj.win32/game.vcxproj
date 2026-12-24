@@ -60,6 +60,7 @@
     <ClCompile Include="..\game\Classes\BattleView.cpp" />
     <ClCompile Include="..\game\Classes\ChapterFlow.cpp" />
     <ClCompile Include="..\game\Classes\CharacterSelectScene.cpp" />
+    <ClCompile Include="..\game\Classes\LanStageHud.cpp" />
     <ClCompile Include="..\game\Classes\LanScenes.cpp" />
     <ClCompile Include="..\game\Classes\MapScene.cpp" />
     <ClCompile Include="..\game\Classes\RelicBar.cpp" />
@@ -68,6 +69,7 @@
     <ClCompile Include="..\game\Classes\Scenes.cpp" />
     <ClInclude Include="..\game\Classes\AppDelegate.h" />
     <ClInclude Include="..\game\Classes\BattleLog.h" />
+    <ClInclude Include="..\game\Classes\LanStageHud.h" />
     <ClInclude Include="..\game\Classes\BattleView.h" />
     <ClInclude Include="..\game\Classes\ChapterFlow.h" />
     <ClInclude Include="..\game\Classes\CharacterSelectScene.h" />

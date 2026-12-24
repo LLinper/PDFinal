@@ -29,8 +29,23 @@ struct RewardChoice {
     RewardKind   kind = RewardKind::Card;  // Card = 战后选牌；Relic = 宝箱选遗物
     CardId       cards[kMaxRewardChoices]{};
     RelicId      relics[kMaxRewardChoices]{};
-    std::uint8_t count = 0;    // 候选个数，1～3
+    std::uint8_t count = 0;    // 待选时固定 3；非待选为 0
     bool         pending = false;  // true = 正在等玩家选一个
+};
+
+// 公开奖励生成结果（单机 Adventure 与联机主机共用）。
+// code != Ok 时 choice/count 全空、nextRng 原样返回，调用方不得发布半份奖励。
+struct RewardDraw {
+    RunCode      code = RunCode::Ok;
+    RewardChoice choice{};
+    std::uint32_t nextRng = 0;
+};
+
+// 按玩家顺序 0..playerCount-1 连续生成；任一失败则整批失败，不暴露前面的部分结果。
+struct TeamRewardDraw {
+    RunCode      code = RunCode::Ok;
+    RewardChoice offers[kMaxPlayers]{};
+    std::uint32_t nextRng = 0;
 };
 
 // 一场遭遇的敌人配置。群敌人的每个成员可以重复（例如两个同种虚弱敌人）。
@@ -121,6 +136,21 @@ extern const std::uint8_t kChapterCount;
 const char* ValidateChapter(const ChapterDef& chapter);
 
 // ---------------------------------------------------------------------------
+// 奖励候选生成器（A 的 core）：单机 Adventure 和联机主机必须共用这一份。
+//
+// DrawCardReward：牌组已满 kMaxDeck 时自动跳过，返回 Ok + pending=false/count=0，
+//                 且 nextRng == 入参 rngState（不消耗随机数）。
+// DrawRelicReward：候选不足 3 个或遗物槽已满为 InternalError，不生成残缺候选。
+// DrawTeamRewards：按 players[0]、players[1]… 的顺序逐个生成；顺序消耗同一个 RNG。
+// ---------------------------------------------------------------------------
+RewardDraw DrawCardReward(const PlayerSetup& player, std::uint32_t rngState);
+RewardDraw DrawRelicReward(const PlayerSetup& player, std::uint32_t rngState);
+TeamRewardDraw DrawTeamRewards(RewardKind kind,
+                               const PlayerSetup* players,
+                               std::uint8_t playerCount,
+                               std::uint32_t rngState);
+
+// ---------------------------------------------------------------------------
 // Adventure —— 单机一章的入口
 //
 // 只回写四个字段：hp / deck / relics / stats。别的字段不许动。
@@ -144,6 +174,10 @@ public:
 
     // 三选一：index 必须在 [0, reward.count) 内
     RunResult ChooseReward(std::uint8_t index);
+
+    // 正式跳过当前待选的卡牌/遗物：不改牌组、遗物和随机数，只清除待选态。
+    // 没有待选奖励返回 NotPending，冒险已结束返回 RunOver。
+    RunResult SkipReward();
 
     const RunState& State() const;
 
