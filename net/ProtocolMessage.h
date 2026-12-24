@@ -57,6 +57,7 @@ struct Response {
 struct ChapterRequest {
     static constexpr MessageType type = MessageType::ChapterRequest;
     ChapterInput input;
+    std::uint32_t serial = 0;
 };
 
 // Public progress plus only the guest's pending choices. No run deck, host offer or RNG.

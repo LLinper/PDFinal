@@ -24,6 +24,7 @@ void Test_Lan_Chapter() {
     const auto& first = state.members[0].setup;
     const auto& second = state.members[1].setup;
     const int deck = first.deckCount;
+    std::uint32_t serial = 1;
     const int enemies[] = {1,2,0,1,3,0,1};
     for (std::uint8_t node = 0; node <= 6; ++node) {
         CHECK(state.node == node);
@@ -85,7 +86,13 @@ void Test_Lan_Chapter() {
             CHECK(!room.Apply(0,{node,ChapterAction::Skip}));
             CHECK(!room.Apply(0,{node,ChapterAction::Ready}));
             CHECK(state.rngState == b.nextRng);
-            CHECK(room.Apply(1,{node,ChapterAction::Skip}));
+            const ChapterInput skip{node,ChapterAction::Skip};
+            CHECK(!room.ApplyGuest(skip,serial-1));
+            CHECK(!room.ApplyGuest(skip,serial+1));
+            CHECK(room.ApplyGuest(skip,serial));
+            CHECK(!room.ApplyGuest(skip,serial));
+            CHECK(!room.ApplyGuest({node,ChapterAction::Ready},serial));
+            ++serial;
             CHECK(state.members[1].pick == Pick::Skipped);
             CHECK(state.rngState == b.nextRng);
             if (node == 2) CHECK(first.relicCount && first.relics[first.relicCount-1] == a.choice.relics[1]);
@@ -94,10 +101,12 @@ void Test_Lan_Chapter() {
         }
         CHECK(state.stage == Stage::Ready);
         const auto readyRng = state.rngState;
-        CHECK(room.Apply(1,{node,ChapterAction::Ready}));
+        CHECK(room.ApplyGuest({node,ChapterAction::Ready},serial));
         CHECK(!room.Apply(1,{node,ChapterAction::Ready}));
         CHECK(state.node == node);
         CHECK(room.Apply(0,{node,ChapterAction::Ready}));
+        CHECK(!room.ApplyGuest({node,ChapterAction::Ready},serial));
+        ++serial;
         CHECK(!room.Apply(0,{node,ChapterAction::Ready}));
         CHECK(state.rngState == readyRng);
     }
@@ -160,12 +169,18 @@ void Test_Lan_Chapter() {
 
 void Test_Lan_ChapterWire() {
     using namespace net;
-    const auto request = EncodeMessage(7,ChapterRequest{{2,ChapterAction::Choose,1}});
+    const auto request = EncodeMessage(7,ChapterRequest{{2,ChapterAction::Choose,1},0x01020304u});
     CHECK(request.has_value());
     if (!request) return;
-    CHECK(request->payload == std::vector<std::uint8_t>({2,0,1}));
-    CHECK(!EncodeMessage(0,ChapterRequest{{6,ChapterAction::Ready}}));
-    CHECK(!EncodeMessage(0,ChapterRequest{{0,ChapterAction::Skip,1}}));
+    CHECK(request->payload == std::vector<std::uint8_t>({2,0,1,4,3,2,1}));
+    const auto decodedPick = DecodeMessage(*request);
+    CHECK(decodedPick.message && std::get<ChapterRequest>(*decodedPick.message).serial == 0x01020304u);
+    CHECK(!EncodeMessage(0,ChapterRequest{{2,ChapterAction::Skip},0}));
+    auto old = *request;
+    old.payload.resize(3);
+    CHECK(!DecodeMessage(old).message);
+    CHECK(!EncodeMessage(0,ChapterRequest{{6,ChapterAction::Ready},1}));
+    CHECK(!EncodeMessage(0,ChapterRequest{{0,ChapterAction::Skip,1},1}));
     auto invalid = *request;
     invalid.payload[1] = 255;
     CHECK(DecodeMessage(invalid).error == PayloadError::InvalidField);

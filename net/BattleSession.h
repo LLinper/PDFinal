@@ -46,6 +46,7 @@ private:
     std::optional<ChapterState> view_;
     Dealer dealer_ = nullptr;
     std::uint32_t revision_ = 0;
+    std::uint32_t nextChapterSerial_ = 1;
     bool stagePending_ = false;
     LanPeer peer_;
     core::World world_;

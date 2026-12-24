@@ -29,6 +29,7 @@ LanError BattleSession::Listen(std::uint16_t port, const core::BattleConfig& con
 
 LanError BattleSession::ListenChapter(std::uint16_t port, const core::BattleConfig& initial,
                                       std::uint32_t seed, Dealer dealer, bool loopbackOnly) {
+    revision_ = 0;
     room_ = LanChapter::Start(initial,seed);
     if (!room_ || !dealer) return LanError::BadPayload;
     dealer_ = dealer;
@@ -62,6 +63,7 @@ LanError BattleSession::Join(const char* address, std::uint16_t port) {
     const auto error = JoinHost(peer_, address, port, actor_, version, world_, &view_);
     if (error == LanError::None) {
         guest_.emplace(actor_, version);
+        nextChapterSerial_ = 1;
     }
     return error;
 }
@@ -69,6 +71,7 @@ LanError BattleSession::Join(const char* address, std::uint16_t port) {
 BattleTick BattleSession::Fail(LanError error) {
     peer_.Close();
     room_.reset();
+    revision_ = 0;
     view_.reset();
     stagePending_ = false;
     host_.reset();
@@ -114,8 +117,9 @@ LanError BattleSession::Choose(ChapterInput input) {
                (input.action == ChapterAction::Choose ? input.index >= me.offer.count :
                 input.action != ChapterAction::Skip || input.index != 0)) return LanError::Rejected;
     if (room_) return room_->Apply(0,input) ? Publish() : LanError::Rejected;
-    const auto error = peer_.Send(ChapterRequest{input},LanClock::now()+kSendTimeout);
+    const auto error = peer_.Send(ChapterRequest{input,nextChapterSerial_},LanClock::now()+kSendTimeout);
     if (error != LanError::None) return Fail(error).error;
+    ++nextChapterSerial_;
     stagePending_ = true;
     return LanError::None;
 }
@@ -197,12 +201,17 @@ BattleTick BattleSession::Poll(LanClock::time_point deadline) {
         const auto status = ReceiveChapter(*sync);
         return status == LanError::None ? BattleTick{} : Fail(status);
     }
-    if (room_ && room_->State().stage != Stage::Battle) {
-        // A guest command may already be in flight when the host lands the last hit.
-        if (std::holds_alternative<Request>(incoming)) return {};
-        const auto* choice = std::get_if<ChapterRequest>(&incoming);
-        if (!choice || !room_->Apply(1,choice->input)) return Fail(LanError::UnexpectedMessage);
-        return {Publish(),std::nullopt,std::nullopt};
+    // A delayed Ready can arrive after the next battle has already started.
+    if (room_) {
+        if (const auto* choice = std::get_if<ChapterRequest>(&incoming)) {
+            if (!room_->ApplyGuest(choice->input,choice->serial)) return {};
+            return {Publish(),std::nullopt,std::nullopt};
+        }
+        if (room_->State().stage != Stage::Battle) {
+            // A guest command may cross the host's last hit.
+            if (std::holds_alternative<Request>(incoming)) return {};
+            return Fail(LanError::UnexpectedMessage);
+        }
     }
     if (view_ && view_->stage != Stage::Battle) return Fail(LanError::UnexpectedMessage);
     if (host_) {

@@ -243,6 +243,8 @@ void MessageFields(IO& io, Data& data) {
         io.Field(input.node);
         EnumField(io,input.action,ChapterAction::Ready);
         io.Field(input.index);
+        io.Field(data.serial);
+        io.Require(data.serial != 0);
         io.Require(input.node < 6 && (input.action == ChapterAction::Choose ?
                    input.index < core::kMaxRewardChoices : input.index == 0));
     } else if constexpr (std::is_same_v<T, ChapterSync>) {

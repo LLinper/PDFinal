@@ -46,12 +46,14 @@ public:
     // Supply both offers atomically from the host's core reward provider.
     bool Deal(const std::array<core::RewardChoice, 2>& offers, std::uint32_t nextRng);
     bool Apply(core::ActorId sender, ChapterInput input);
+    bool ApplyGuest(ChapterInput input, std::uint32_t serial);
 
 private:
     LanChapter() = default;
     void Prepare();
     void Advance();
     ChapterState state_;
+    std::uint32_t nextGuestSerial_ = 1;
 };
 
 // Host only. Commit both offers and the resulting RNG state together.

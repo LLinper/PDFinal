@@ -141,6 +141,13 @@ bool LanChapter::Deal(const std::array<core::RewardChoice,2>& offers, std::uint3
     return true;
 }
 
+bool LanChapter::ApplyGuest(ChapterInput input, std::uint32_t serial) {
+    // One ordered stream for the entire chapter, independent of host clicks.
+    if (serial != nextGuestSerial_ || !Apply(1,input)) return false;
+    ++nextGuestSerial_;
+    return true;
+}
+
 bool LanChapter::Apply(core::ActorId sender, ChapterInput input) {
     if (sender >= 2 || input.node != state_.node) return false;
     auto& m = state_.members[sender];
