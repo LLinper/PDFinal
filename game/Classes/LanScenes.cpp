@@ -13,6 +13,7 @@
 #include <ui/UIScale9Sprite.h>
 
 #include "BattleView.h"
+#include "DemoArt.h"
 
 namespace game {
 namespace {
@@ -20,17 +21,29 @@ namespace {
 using namespace cocos2d;
 using namespace std::chrono_literals;
 using Key = EventKeyboard::KeyCode;
-constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+constexpr auto kFont = "fonts/zw-ZCOOLXiaoWei-Regular.ttf";
 Label* Text(Node& parent, const std::string& value, float size, Vec2 position) {
     auto* label = Label::createWithTTF(value, kFont, size);
     label->setPosition(position);
+    label->setTextColor({253,221,164,255});
     parent.addChild(label);
     return label;
 }
 
 void Background(Scene& scene, const char* title) {
     scene.setName(title);
-    scene.addChild(LayerColor::create(Color4B(19, 32, 43, 255)));
+    art::Backdrop(scene, art::kMenu);
+    art::Panel(scene, {480,300}, {960,600}, {22,11,18,100});
+    art::Panel(scene, {480,297}, {596,504}, {183,133,65,245});
+    art::Panel(scene, {480,297}, {592,500}, {30,18,21,246});
+    art::Panel(scene, {480,397}, {464,1}, {187,136,70,220});
+    art::Panel(scene, {480,126}, {290,46}, {219,170,88,255});
+    art::Panel(scene, {480,126}, {286,42}, {126,54,33,255});
+    art::Panel(scene, {480,78}, {174,33}, {64,39,32,255});
+    for (float x : {330.f,630.f}) {
+        art::Panel(scene, {x,236}, {212,50}, {188,131,65,245});
+        art::Panel(scene, {x,236}, {209,47}, {92,38,32,255});
+    }
 }
 
 Menu* Actions(Node& parent) {
@@ -116,12 +129,13 @@ LobbyResult Connect(bool host, const std::string& address, std::uint16_t port,
 }
 
 ui::EditBox* Field(Node& parent, const char* initial, Vec2 position, const Size& size) {
-    auto* background = LayerColor::create(Color4B(36, 59, 70, 255), size.width, size.height);
+    auto* background = LayerColor::create(Color4B(64, 42, 38, 255), size.width, size.height);
     background->setPosition(position - Vec2(size.width / 2, size.height / 2));
     parent.addChild(background);
     auto* field = ui::EditBox::create(size, ui::Scale9Sprite::create());
     field->setPosition(position);
     field->setFontSize(21);
+    field->setFontColor(art::kText);
     field->setInputMode(ui::EditBox::InputMode::SINGLE_LINE);
     field->setText(initial);
     parent.addChild(field);
@@ -138,7 +152,7 @@ public:
         }
         Background(*this, "联机大厅");
         Text(*this, "联机大厅", 44, {480, 497});
-        Text(*this, "主机 · 战士    客机 · 法师", 21, {480, 429});
+        Text(*this, "主机 / 战士    客机 / 法师", 21, {480, 429});
         Text(*this, "主机 IPv4", 19, {360, 362});
         Text(*this, "端口", 19, {635, 362});
         ip_ = Field(*this, "127.0.0.1", {360, 313}, {240, 43});
@@ -148,7 +162,7 @@ public:
         Action(*menu, "建房并准备", {330, 236}, [this](Ref*) { Begin(true); });
         Action(*menu, "加入并准备", {630, 236}, [this](Ref*) { Begin(false); });
         Action(*menu, "创建七节点冒险房间", {480, 126}, [this](Ref*) { Begin(true,true); });
-        Action(*menu, "返回主菜单", {480, 68}, [this](Ref*) { Leave(); });
+        Action(*menu, "返回主菜单", {480, 78}, [this](Ref*) { Leave(); });
         Keyboard(*this, [this](Key key) {
             if (key == Key::KEY_ESCAPE || key == Key::KEY_G) {
                 Leave();

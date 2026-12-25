@@ -10,7 +10,7 @@ namespace {
 
 using namespace cocos2d;
 
-constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+constexpr auto kFont = art::kDisplayFont;
 constexpr float kCellWidth = 140.f;
 constexpr float kCellHeight = 21.f;
 constexpr float kGap = 2.f;
@@ -30,6 +30,8 @@ std::string EffectText(const core::RelicDef& relic) {
         if (effect.verb == core::EffectVerb::Shield) return "攻击牌护盾 +" + amount;
         break;
     case core::RelicTiming::TurnEnd:
+        if (effect.verb == core::EffectVerb::Heal) return "回合末低血回复 +" + amount;
+        if (effect.verb == core::EffectVerb::Poison) return "回合末群毒 +" + amount;
         if (effect.verb == core::EffectVerb::Damage &&
             effect.target == core::TargetKind::AllEnemies) {
             return "回合末群伤 " + amount;
@@ -66,8 +68,9 @@ Node* CreateRelicBar(core::ActorId owner, const core::ActorState& actor) {
         const float x = static_cast<float>(shown % 2) * (kCellWidth + kGap);
         const float y = kCellHeight / 2 + (shown < 2 ? kCellHeight + kGap : 0.f);
         art::Panel(*bar, {x + kCellWidth / 2, y}, {kCellWidth, kCellHeight});
-        AddText(*bar, relic.name, {x + 6, y}, 30.f, art::kFocus);
-        AddText(*bar, EffectText(relic), {x + 41, y}, 94.f, art::kText);
+        art::Icon(*bar,true,id,{x+11,y},20);
+        AddText(*bar, relic.name, {x + 23, y}, 36.f, art::kFocus);
+        AddText(*bar, EffectText(relic), {x + 62, y}, 75.f, art::kText);
         ++shown;
     }
     if (shown > 0) {

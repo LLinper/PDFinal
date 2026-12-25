@@ -30,12 +30,13 @@ using core::EventType;
 using core::TargetKind;
 using std::to_string;
 constexpr auto kFirstEnemy = core::kEnemyActorBase;
-constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+constexpr auto kDisplay = art::kDisplayFont;
+
 const Color3B gold{255, 212, 125}, ivory{255, 241, 212}, jade{134, 235, 216}, red{255, 154, 118};
 const Color4F bronze{0.66f, 0.46f, 0.24f, 1}, amber{1, 0.78f, 0.37f, 1};
 const Color4F ink{0.09f, 0.065f, 0.068f, 0.96f};
-const Rect kEnd{812, 89, 133, 51}, kExit{843, 559, 106, 33};
-const Rect kLog{718, 559, 115, 33};
+const Rect kEnd{818, 86, 130, 41}, kExit{838, 568, 109, 27};
+const Rect kLog{729, 568, 99, 27};
 const Rect kDraw{11,22,140,36}, kDiscard{809,22,140,36};
 const Rect kPrev{246,96,130,36}, kNext{584,96,130,36}, kClose{623,454,110,34};
 const Rect kStay{298,215,166,40}, kQuit{496,215,166,40};
@@ -68,7 +69,7 @@ std::vector<PileRow> PileRows(const core::ActorState& owner, bool draw) {
 
 Label* Write(Node& parent, const std::string& text, float size, Vec2 point,
              Color3B color = ivory) {
-    auto* label = Label::createWithTTF(text, kFont, size);
+    auto* label = Label::createWithTTF(text, kDisplay, size);
     label->setPosition(point);
     label->setTextColor(Color4B(color));
     parent.addChild(label);
@@ -88,11 +89,11 @@ DrawNode* Plate(Node& parent, Vec2 p, float width, float height,
     return shape;
 }
 
-void Button(Node& parent, const Rect& area, const std::string& name, bool focus, bool enabled) {
+void Button(Node& parent, const Rect& area, const std::string& name, bool focus, bool enabled, float inset = 0) {
     const Vec2 center{area.getMidX(), area.getMidY()};
     Plate(parent, center, area.size.width, area.size.height,
-          enabled ? Color4F{0.33f, 0.12f, 0.09f, 1} : ink, focus ? amber : bronze, focus ? 2.f : 1.f);
-    Write(parent, name, area.size.height > 40 ? 20.0f : 15.0f, center,
+          enabled ? Color4F{0.24f, 0.10f, 0.08f, 1} : ink, focus ? amber : bronze, focus ? 2.f : 1.f);
+    Write(parent, name, area.size.height > 40 ? 20.0f : 15.0f, center + Vec2(inset,0),
           enabled ? gold : Color3B{174, 160, 144});
 }
 
@@ -104,15 +105,6 @@ TargetKind TargetOf(const core::CardDef& card) {
         }
     }
     return TargetKind::Self; // No explicit target for self or whole-side effects.
-}
-
-const char* Picture(core::CardId id) {
-    switch (id) {
-    case 0: case 3: return "art/CA-01.png";
-    case 1: case 11: return "art/CA-02.png";
-    case 8: case 9: case 10: case 12: case 14: return "art/CA-09.png";
-    default: return nullptr;
-    }
 }
 
 std::string SupportText(const core::SupportPreview& p) {
@@ -141,12 +133,33 @@ std::string Extra(const core::CardDef& card) {
     return text;
 }
 
+void Diamond(DrawNode& node, Vec2 p, float r, Color4F c) {
+    Vec2 v[] = {{p.x-r,p.y},{p.x,p.y+r},{p.x+r,p.y},{p.x,p.y-r}};
+    node.drawSolidPoly(v, 4, c);
+}
+
+struct Portrait { const char* path; int feet; };
+
+// Foot baseline in each 512 x 768 source image, measured from its top.
+Portrait EnemyArt(const core::EnemyDef& def, int slot) {
+    if (def.id == 5) {
+        constexpr Portrait variants[] = {{"art/EN-horn.png",617},{"art/EN-jaw.png",587},{"art/EN-ridge.png",621}};
+        return variants[slot % 3];
+    }
+    if (def.id == 3 || def.id == 4) return {"art/EN-warlock.png",729};
+    if (def.id == 1) return {"art/EN-iron.png",639};
+    if (def.id == 6) return {"art/EN-elite.png",717};
+    if (def.id == 2) return {"art/EN-boss.png",711};
+    return {art::kEnemy,735};
+}
+
 struct Seat {
     ActorId id;
     float x;
     float width;
     Sprite* sprite = nullptr;
-    Rect Bounds() const { return {x - width/2, 243, width, 302}; }
+    Color3B tone = Color3B::WHITE;
+    Rect Bounds() const { return {x - width/2, 210, width, 345}; }
 };
 
 class BattleView final : public Scene {
@@ -160,11 +173,22 @@ public:
         if (!Scene::init() || !World().IsValid() || State().enemyCount > 3) return false;
         setName("战斗");
         art::Backdrop(*this, art::kArena);
-        art::Panel(*this, {480, 300}, {960, 600}, {16, 9, 16, 60});
-        art::Panel(*this, {480, 576}, {960, 48}, {25, 18, 20, 247});
-        art::Panel(*this, {480, 552}, {960, 2}, {179, 131, 66, 255});
-        art::Panel(*this, {480, 116}, {960, 232}, {23, 16, 20, 237});
-        art::Panel(*this, {480, 234}, {960, 2}, {179, 131, 66, 255});
+        art::Panel(*this,{480,300},{960,600},{23,10,17,45});
+        auto* shade = LayerGradient::create({22,11,18,0},{14,8,13,255},{0,-1});
+        shade->setContentSize({960,322});
+        addChild(shade);
+        auto* seal = DrawNode::create();
+        for (float r : {142.f,149.f,187.f}) {
+            seal->drawCircle({480,290},r,0,96,false,1,0.23f,{0.92f,0.63f,0.27f,0.26f});
+        }
+        for (int i=0;i<32;++i) {
+            const float a = i * 0.19634954f;
+            Diamond(*seal,{480+168*std::cos(a),290+38*std::sin(a)},i%4 ? 2.f : 5.f,
+                    {0.98f,0.68f,0.33f,0.39f});
+        }
+        addChild(seal);
+        art::Panel(*this,{480,582},{960,36},{25,15,21,248});
+        art::Panel(*this,{480,564},{960,2},{183,131,65,255});
         // Players and enemies occupy separate, non-contiguous actor ranges.
         const int count = State().playerCount + State().enemyCount;
         const float pitch = 944.f / count;
@@ -177,30 +201,56 @@ public:
         }
         for (auto& seat : seats_) {
             auto* shadow = DrawNode::create();
-            shadow->drawSolidCircle({seat.x, 311}, 69, 0, 52, 1, 0.13f, {0,0,0,0.48f});
+            shadow->drawSolidCircle({seat.x, 275}, 69, 0, 52, 1, 0.13f, {0,0,0,0.48f});
             addChild(shadow);
             const auto& actor = Actor(seat.id);
             const char* image = nullptr;
+            Portrait enemy{};
             if (IsEnemy(seat.id)) {
-                if (actor.enemyId == 0) image = art::kEnemy;
-            } else if (actor.characterId < 2) {
-                image = actor.characterId == 0 ? art::kWarrior : art::kMage;
+                enemy = EnemyArt(core::kEnemies[actor.enemyId], seat.id-kFirstEnemy);
+                image = enemy.path;
+            } else {
+                seat.sprite = art::Hero(*this,actor.characterId,{seat.x,390},{seat.width-4,264});
             }
             if (image && FileUtils::getInstance()->isFileExist(image)) {
-                seat.sprite = art::Place(*this, image, {seat.x, 406}, {177, 223});
+                seat.sprite = art::Place(*this, image, {seat.x, 390}, {seat.width-4, 264});
+                if (seat.sprite && IsEnemy(seat.id)) {
+                    if (image == art::kEnemy) seat.sprite->setFlippedX(true);
+                    if (actor.enemyId == 4) {
+                        seat.sprite->setScale(seat.sprite->getScale()*0.84f);
+                        seat.tone = Color3B(169,177,190);
+                        seat.sprite->setColor(seat.tone);
+                    }
+                    seat.sprite->setPositionY(272 + (enemy.feet-384)*seat.sprite->getScale());
+                }
             }
             if (!seat.sprite) {
                 Plate(*this, {seat.x, 404}, 151, 166);
                 Write(*this, Name(seat.id), 24, {seat.x, 404}, IsEnemy(seat.id) ? red : jade);
             }
         }
+        arrow_ = Node::create();
+        for (auto& dart : darts_) {
+            dart = Sprite::create("art/UI-Dart.png");
+            if (!dart) return false;
+            dart->setVisible(false);
+            arrow_->addChild(dart);
+        }
+        aid_ = DrawNode::create();
+        arrow_->addChild(aid_);
+        addChild(arrow_);
         overlay_ = Node::create();
         addChild(overlay_, 20);
         hud_ = Node::create();
         addChild(hud_);
         if (auto* relics = CreateRelicBar(Me(), Player())) {
             // Relic slots stay fixed throughout a battle.
-            relics->setPosition(204.f, 554.f);
+            const int relicCount = Player().relicCount;
+            const bool single = relicCount <= 2;
+            relics->setScale(single ? 1.f : 0.76f);
+            relics->setPosition(205.f, single ? 548.f : 565.f);
+            if (relicCount > 0) Plate(*this,{single ? 205.f+71.f*relicCount : 313.f,582},
+                single ? 142.f*relicCount+6 : 220.f,single ? 26.f : 34.f,ink,bronze)->setLocalZOrder(1);
             addChild(relics, 1);
         }
         log_ = BattleLog::create();
@@ -222,6 +272,9 @@ public:
                 Point({e->getCursorX(), e->getCursorY()}, true);
         };
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
+        auto* curtain = LayerColor::create({20,10,15,220});
+        addChild(curtain,30);
+        curtain->runAction(Sequence::create(FadeOut::create(0.30f), RemoveSelf::create(), nullptr));
         schedule([this](float dt) { Tick(dt); }, 0.03f, "battle");
         Render();
         if (panel_ == Panel::Exit) RenderPanel();
@@ -294,7 +347,9 @@ private:
     }
     std::string Name(ActorId id) const {
         if (IsEnemy(id)) {
-            const std::string name = core::kEnemies[Actor(id).enemyId].name;
+            std::string name = core::kEnemies[Actor(id).enemyId].name;
+            if (name == "普通敌0") name = "山贼";
+            if (name == "普通敌1") name = "重甲兵";
             return State().enemyCount > 1 ? name + " " + to_string(id - kFirstEnemy + 1) : name;
         }
         if (id < State().playerCount) return core::kCharacters[Actor(id).characterId].name;
@@ -312,26 +367,38 @@ private:
             const Color4F line = enemy ? Color4F{1,0.43f,0.23f,1} : Color4F{0.45f,1,0.9f,1};
             for (float dx : {-1.f, 1.f}) {
                 for (float dy : {-1.f, 1.f}) {
-                    Vec2 corner{x + dx * 87, 406 + dy * 97};
+                    Vec2 corner{x + dx * 87, 393 + dy * 119};
                     mark->drawSegment(corner, corner - Vec2{23*dx,0}, 2, line);
                     mark->drawSegment(corner, corner - Vec2{0,23*dy}, 2, line);
                 }
             }
-            mark->drawTriangle({x-10,512},{x+10,512},{x,500},line);
+            mark->drawTriangle({x-10,524},{x+10,524},{x,512},line);
             hud_->addChild(mark);
         }
-        Plate(*hud_, {x, 274}, seat.width, 58, ink, aimed ? amber : bronze, aimed ? 2.f : 1.f);
-        const std::string title = (enemy ? "" : (seat.id == Me() ? "我方 · " : "队友 · ")) + Name(seat.id);
-        auto* caption = Write(*hud_, title, 16, {x-30,286}, enemy ? red : ivory);
-        const float limit = seat.width - 68;
-        if (caption->getContentSize().width > limit) caption->setScale(limit / caption->getContentSize().width);
-        Write(*hud_, "盾 " + to_string(a.shield), 15, {x+66,286}, jade);
-        const float bar = seat.width - 22;
-        art::Panel(*hud_, {x, 261}, {bar, 17}, {58, 41, 42, 255});
-        const float fill = bar * std::max<int>(0, a.hp) / a.maxHp;
-        if (fill > 0) art::Panel(*hud_, {x-bar/2+fill/2,261}, {fill,17},
-                                enemy ? Color4B{161,56,43,255} : Color4B{29,112,101,255});
-        Write(*hud_, to_string(a.hp) + " / " + to_string(a.maxHp), 14, {x,262});
+        const auto tone = enemy ? Color4F(0.79f,0.19f,0.14f,1) : Color4F(0.06f,0.56f,0.48f,1);
+        const float bar = seat.width-36;
+        const float fill = bar*std::max<int>(0,a.hp)/a.maxHp;
+        const auto origin = x-bar/2;
+        auto* strip = DrawNode::create();
+        hud_->addChild(strip);
+        strip->drawSegment({origin,227},{origin+bar,227},11,ink);
+        strip->drawSegment({origin,227},{origin+bar,227},9,bronze);
+        strip->drawSegment({origin,227},{origin+bar,227},8,{0.18f,0.10f,0.12f,1});
+        if (fill>0) {
+            strip->drawSegment({origin,227},{origin+fill,227},7,tone);
+            strip->drawSegment({origin,231},{origin+fill,231},1,{1,0.88f,0.62f,0.42f});
+        }
+        Diamond(*strip,{origin+bar+7,227},6,amber);
+        Diamond(*strip,{origin-5,227},16,amber);
+        Diamond(*strip,{origin-5,227},14,{0.10f,0.19f,0.26f,1});
+        Write(*hud_, to_string(a.shield), 14, {origin-5,227}, jade);
+        auto* hp = Write(*hud_, to_string(a.hp)+" / "+to_string(a.maxHp), 17, {x+4,227});
+        hp->enableOutline({26,11,16,255},1);
+        const std::string title = (enemy || !session_ ? "" : (seat.id == Me() ? "我方 / " : "队友 / ")) + Name(seat.id);
+        auto* caption = Write(*hud_, title, 17, {x,251}, enemy ? red : ivory);
+        caption->enableOutline({29,11,12,255},2);
+        const float limit = seat.width - 12;
+        if (caption->getContentSize().width > limit) caption->setScale(limit/caption->getContentSize().width);
         std::string info;
         if (enemy && a.hp > 0 && a.intent < core::kIntentCount) {
             const auto& intent = core::kIntents[a.intent];
@@ -339,21 +406,22 @@ private:
             if (intent.effectCount && intent.effects[0].pct == 0)
                 info += " " + to_string(intent.effects[0].amount);
             if (a.intentTarget < State().playerCount && intent.target == TargetKind::SingleEnemy)
-                info += "  →  " + Name(a.intentTarget);
+                info += "  >  " + Name(a.intentTarget);
         } else if (!enemy) {
             info = a.hasEndedTurn ? "已结束回合" :
-                   seat.id == Me() && Pending() ? "等待主机" : "行动中  ·  能量 " + to_string(a.energy);
+                   seat.id == Me() && Pending() ? "等待主机" : "行动中  /  能量 " + to_string(a.energy);
         }
         for (const auto& status : a.status)
             if (status.layers > 0) info += "   " + Status(status.id) + to_string(status.layers);
         if (a.hp <= 0) info = "已倒下";
-        auto* label = Write(*hud_, info, 15, {x,529}, aimed ? gold : enemy ? red : jade);
+
+        auto* label = Write(*hud_, info, 15, {x,541}, aimed ? gold : enemy ? red : jade);
         float width = label->getContentSize().width;
-        const float maxText = seat.width - 20;
+        const float maxText = seat.width - 32;
         if (width > maxText) label->setScale(maxText / width);
         const auto badge = enemy ? ink : a.hp <= 0 ? Color4F{0.3f,0.09f,0.08f,1} :
                            a.hasEndedTurn ? ink : Color4F{0.04f,0.23f,0.22f,1};
-        Plate(*hud_, {x,529}, std::min(maxText,width)+20, 30, badge, aimed ? amber : bronze)
+        Plate(*hud_, {x,541}, std::min(maxText,width)+26, 29, badge, aimed ? amber : bronze)
             ->setLocalZOrder(-1);
     }
 
@@ -367,8 +435,31 @@ private:
         return text.empty() ? "技能" : text;
     }
 
-    float Stride() const { return std::min(128.f, 638.f / std::max<int>(1, Player().handCount)); }
-    float CardX(int i) const { return 480 + (i - (Player().handCount-1)*0.5f)*Stride(); }
+    struct CardPose {
+        Vec2 center;
+        float scale, rotation;
+        int order;
+        bool Contains(Vec2 p) const {
+            const auto local = (p-center).rotate(Vec2::forAngle(CC_DEGREES_TO_RADIANS(rotation)));
+            return std::abs(local.x) <= 59*scale && std::abs(local.y) <= 82*scale;
+        }
+    };
+
+    CardPose Pose(int i) const {
+        const int count = Player().handCount;
+        const float offset = i - (count-1)*0.5f;
+        const float u = offset / std::max(2.f,(count-1)*0.5f);
+        const int hot = selected_.value_or(focus_);
+        const bool active = CanAct() && hot >= 0 && hot < count;
+        const int distance = active ? std::abs(hot-i) : count;
+        const float step = std::min(85.f,406.f/std::max(1,count-1));
+        const float gap = active && hot != i ? (i > hot ? 17.f : -17.f) : 0;
+        const float lift = distance == 0 ? 20.f : distance == 1 ? 10.f : distance == 2 ? 4.f : 0.f;
+        const float size = distance == 0 ? 0.95f : distance == 1 ? 0.82f :
+                           distance == 2 ? 0.78f : 0.74f;
+        return {{480+offset*step+gap, 83-8*u*u+lift}, size,
+                distance == 0 ? 0.f : 12*u, active ? 60-distance : 20-int(std::abs(offset)*2)};
+    }
 
     void DrawCard(int i) {
         const auto& card = Card(i);
@@ -376,21 +467,25 @@ private:
         const bool focused = CanAct() && focus_ == i && !selected_;
         const bool ready = CanAct() && card.cost <= Player().energy;
         auto* node = Node::create();
-        node->setPosition(CardX(i), chosen ? 113.f : focused ? 107.f : 93.f);
-        hud_->addChild(node, chosen || focused ? 2 : 1);
-        node->setScale(chosen || focused ? 1.04f : std::min(1.f, (Stride()-7)/118));
+        const auto pose = Pose(i);
+        node->setPosition(pose.center);
+        hud_->addChild(node, pose.order);
+        node->setRotation(pose.rotation);
+        node->setScale(pose.scale);
+        if (focused && lastFocus_ != i) {
+            node->setPositionY(pose.center.y-15);
+            node->setScale(0.81f);
+            node->runAction(EaseSineOut::create(Spawn::create(MoveTo::create(0.11f,pose.center),
+                ScaleTo::create(0.11f,pose.scale),nullptr)));
+        }
         if (chosen || focused) {
+            Plate(*node, {0,0}, 126, 175, ink, {1,0.73f,0.29f,0.52f}, 3);
+
             Plate(*node, {0,0}, 120, 169, ink, chosen ? amber : bronze, 2);
         }
         art::Place(*node, art::kCardFrame, {0,0}, {118,165});
         art::Panel(*node, {0,14}, {97,62}, {39,27,23,255});
-        if (auto* image = Picture(card.id)) {
-            auto* sprite = art::Place(*node, image, {0,14}, {95,57});
-            if (sprite && card.id == 9) sprite->setColor({138,255,160});
-            if (sprite && (card.id == 12 || card.id == 11)) sprite->setColor({140,200,255});
-        } else {
-            Write(*node, card.name, 18, {0,14}, gold);
-        }
+        art::CardImage(*node,card,{0,14},{95,59});
         Plate(*node, {0,65}, 107, 26, {0.15f,0.09f,0.07f,1});
         auto* gem = DrawNode::create();
         gem->drawSolidCircle({-40,65}, 12, 0, 24, amber);
@@ -413,7 +508,7 @@ private:
         if (!Player().energy) return "能量耗尽，点击右侧结束回合";
         const int i = selected_.value_or(focus_);
         if (i < 0 || i >= Player().handCount)
-            return "点击手牌出牌    ·    单体攻击需再点击敌人确认";
+            return "点击手牌出牌    /    单体攻击需再点击敌人确认";
         const auto& card = Card(i);
         const std::string name = std::string(card.name) + "    ";
         if (card.cost > Player().energy) return name + "能量不足";
@@ -421,7 +516,7 @@ private:
         const auto d = World().PreviewDamage(Me(), card.id, id);
         if (d.valid) {
             const auto prefix = TargetOf(card) == TargetKind::SingleEnemy ?
-                Name(id) + "  " : "全体敌人 · " + Name(id) + " 预览  ";
+                Name(id) + "  " : "全体敌人 / " + Name(id) + " 预览  ";
             return name + prefix + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
                 "    掉血 " + to_string(d.hpLost) + (d.lethal ? "    可击败" : Extra(card)) +
                 (selected_ ? "     |     A/D 切换，点击敌人或 Enter 确认" :
@@ -438,22 +533,53 @@ private:
             ? "冒险 " + to_string(session_->Chapter()->node+1) + "/7"
             : session_ ? "局域网" : onFinish_ ? "单机冒险" : "单机练习";
         Write(*hud_, std::string(mode) + "  /  " + Name(Me()),
-              18, {108,577}, gold);
-        Write(*hud_, "第 " + to_string(State().round) + " 回合", 21, {577,577});
-        Button(*hud_, kExit, session_ ? "退出房间" : onLeave_ ? "返回地图" : "返回菜单", false, true);
-        Button(*hud_, kLog, "日志  L", false, true);
+              17, {94,582}, gold);
+        auto* emblem = DrawNode::create();
+        Diamond(*emblem,{555,582},16,amber);
+        Diamond(*emblem,{555,582},14,{0.32f,0.10f,0.09f,1});
+        emblem->drawSegment({580,571},{629,571},1,bronze);
+        hud_->addChild(emblem);
+        Write(*hud_, to_string(State().round), 16, {555,582}, gold);
+        Write(*hud_, "回  合", 16, {604,582});
+        Button(*hud_, kExit, session_ ? "退出房间" : onLeave_ ? "返回地图" : "返回菜单", false, true, 11);
+        Button(*hud_, kLog, "日志  L", false, true, 11);
+        auto* icons = DrawNode::create();
+        hud_->addChild(icons);
+        const Vec2 book(748,581.5f), door(856,581.5f);
+        for (float side : {-1.f,1.f}) {
+            Vec2 page[] = {book,book+Vec2(side*9,2),book+Vec2(side*9,-5),book+Vec2(0,-7)};
+            for (auto& point : page) point.y += 5;
+            page[2].y -= 5;
+            page[3].y -= 5;
+            icons->drawPolygon(page,4,{0.48f,0.22f,0.09f,1},1,amber);
+        }
+        icons->drawRect(door-Vec2(8,8),door+Vec2(2,8),amber);
+        icons->drawSegment(door-Vec2(4,0),door+Vec2(9,0),1,amber);
+        icons->drawTriangle(door+Vec2(11,0),door+Vec2(5,5),door+Vec2(5,-5),amber);
         for (const auto& seat : seats_) DrawSeat(seat);
-        Write(*hud_, Hint(), 16, {480,218}, selected_ ? gold : ivory);
+        if (time_ <= 0 && events_.empty()) {
+            auto* hint = Write(*hud_, Hint(), 15, {480,193}, selected_ ? gold : ivory);
+            hint->enableOutline({25,12,16,255}, 2);
+            if (selected_) {
+                Plate(*hud_, {480,193}, hint->getContentSize().width+24, 23, ink, bronze)
+                    ->setLocalZOrder(-1);
+            }
+        }
         auto* orb = DrawNode::create();
         orb->drawSolidCircle({81,113}, 45, 0, 48, bronze);
         orb->drawSolidCircle({81,113}, 43, 0, 48, ink);
         orb->drawSolidCircle({81,113}, 39, 0, 48, {0.07f,0.27f,0.28f,1});
+        for (int i=0;i<12;++i) {
+            auto v=Vec2::forAngle(i*0.5235988f);
+            Diamond(*orb,Vec2(81,113)+v*43,i%3?2.f:5.f,amber);
+        }
         hud_->addChild(orb);
         Write(*hud_, "能 量", 14, {81,132}, jade);
-        Write(*hud_, to_string(Player().energy), 34, {81,102});
+        Write(*hud_, to_string(Player().energy), 37, {81,102});
         Button(*hud_, kDraw, "抽牌堆  " + to_string(Player().drawCount) + "   Q", false, true);
         Button(*hud_, kDiscard, "弃牌堆  " + to_string(Player().discardCount) + "   E", false, true);
         for (int i = 0; i < Player().handCount; ++i) DrawCard(i);
+        lastFocus_ = focus_;
         Button(*hud_, kEnd, !CanAct() ? "等待中" : selected_ ? "取消选牌" : "结束回合",
                focus_ == Player().handCount || (CanAct() && !Player().energy), CanAct());
     }
@@ -485,7 +611,7 @@ private:
         Plate(layer, {480,300}, 548, 466, ink, amber);
         Write(layer, draw ? "我的抽牌堆" : "我的弃牌堆", 24, {335,477}, gold);
         Button(layer, kClose, "关闭  Esc", false, true);
-        Write(layer, "按费用与类型排列    ·    仅显示构成", 16, {480,434}, jade);
+        Write(layer, "按费用与类型排列    /    仅显示构成", 16, {480,434}, jade);
         if (rows.empty()) Write(layer, "暂无卡牌", 21, {480,300});
         for (int i = 0; i < perPage; ++i) {
             const int index = page_ * perPage + i;
@@ -495,7 +621,7 @@ private:
             if (i % 2 == 0) art::Panel(layer, {480,y}, {472,34}, {65,48,39,230});
             Write(layer, to_string(row.cost) + " 费", 16, {292,y}, gold);
             Write(layer, row.attack ? "攻击" : "技能", 16, {383,y}, row.attack ? red : jade);
-            Write(layer, row.name + " × " + to_string(row.copies), 18, {568,y});
+            Write(layer, row.name + " x " + to_string(row.copies), 18, {568,y});
         }
         Button(layer, kPrev, "上一页  A", false, page_ > 0);
         Button(layer, kNext, "下一页  D", false, page_ + 1 < pages);
@@ -583,11 +709,10 @@ private:
         }
         int next = -1;
         if (kEnd.containsPoint(p)) next = Player().handCount;
-        for (int i = 0; i < Player().handCount; ++i) {
-            const float scale = std::min(1.f, (Stride()-7)/118);
-            const float y = selected_ == i ? 113.f : (!selected_ && focus_ == i) ? 107.f : 93.f;
-            const float half = (selected_ == i || (!selected_ && focus_ == i)) ? 86.f : 82*scale;
-            if (std::abs(p.x - CardX(i)) < (Stride()-4)/2 && std::abs(p.y-y) < half) next = i;
+        int front = -1;
+        for (int i=0; i<Player().handCount; ++i) {
+            const auto pose = Pose(i);
+            if (pose.order >= front && pose.Contains(p)) { next=i; front=pose.order; }
         }
         if (click && next == Player().handCount) {
             if (selected_) Cancel();
@@ -711,7 +836,7 @@ private:
             return {};
         case EventType::ShieldCleared: return who + "护盾清空";
         case EventType::ShieldChanged: return who + "护盾 +" + to_string(e.amount);
-        case EventType::Heal: return who + "回复 +" + to_string(e.amount);
+        case EventType::Heal: return who + "恢复 +" + to_string(e.amount);
         case EventType::ActorDowned: return who + "倒下";
         case EventType::StatusApplied: return who + Status(e.status) + " +" + to_string(e.amount);
         case EventType::PhaseChanged: return e.phase == core::Phase::EnemyTurn ? "敌方行动" : "";
@@ -745,7 +870,7 @@ private:
             }
             auto line = EffectMessage(e);
             if (e.type == EventType::Damage && e.source != e.target)
-                line = Name(e.source) + " → " + line;
+                line = Name(e.source) + " > " + line;
             if (!line.empty()) log_->Append(std::move(line));
 
             if (e.type == EventType::Damage || e.type == EventType::Heal ||
@@ -764,20 +889,31 @@ private:
         addChild(tile);
         Plate(*tile, {0,0}, 106, 114, ink, amber);
         Write(*tile, Name(e.source), 14, {0,39}, jade);
-        if (auto* path = Picture(e.card)) art::Place(*tile,path,{0,2},{82,48});
-        else Write(*tile, core::IsAttackCard(card) ? "攻击" : "技能", 16, {0,2});
+        art::CardImage(*tile,card,{0,2},{82,48});
         Write(*tile, card.name, 18, {0,-36}, gold);
         tile->setScale(0.6f);
         tile->runAction(Sequence::create(
             Spawn::create(MoveBy::create(0.16f,{0,68}),ScaleTo::create(0.16f,1),nullptr),
-            DelayTime::create(0.38f), ScaleTo::create(0.12f,0), RemoveSelf::create(), nullptr));
-        time_ = 0.24f;
+            ScaleTo::create(0.10f,0), RemoveSelf::create(), nullptr));
+        time_ = 0.30f;
     }
 
     void Animate(const core::Event& e) {
         time_ = 0.32f;
         if (e.type == EventType::CardMoved) { ShowPlay(e); return; }
         if (e.type == EventType::PhaseChanged) {
+            auto* flash = DrawNode::create();
+            for (float direction : {-1.f,1.f}) {
+                flash->drawSegment({direction*24,0},{direction*88,0},1.5f,amber);
+                Diamond(*flash,{direction*93,0},5,amber);
+            }
+            Diamond(*flash,{0,0},20,amber);
+            Diamond(*flash,{0,0},16,{0.69f,0.12f,0.08f,1});
+            flash->setPosition(480,475);
+            flash->setScaleX(0.2f);
+            addChild(flash,6);
+            flash->runAction(Sequence::create(ScaleTo::create(0.14f,1),FadeOut::create(0.17f),
+                                              RemoveSelf::create(),nullptr));
             message_ = "敌方行动";
             return;
         }
@@ -785,15 +921,12 @@ private:
         const bool hit = e.type == EventType::Damage;
         std::string floating;
         if (hit) {
-            floating = e.hpLost ? "-" + to_string(e.hpLost) : "格挡";
+            floating = e.hpLost ? "-" + to_string(e.hpLost) : "0";
             time_ = 0.55f;
         } else {
-            if (e.type == EventType::ShieldChanged) floating = "护盾 +" + to_string(e.amount);
-            if (e.type == EventType::Heal) floating = "回复 +" + to_string(e.amount);
-            if (e.type == EventType::ActorDowned) floating = "倒下";
-            if (e.type == EventType::StatusApplied) floating = Status(e.status) + " +" + to_string(e.amount);
+            if (e.type != EventType::ActorDowned) floating = "+" + to_string(e.amount);
         }
-        message_ = EffectMessage(e);
+        message_.clear();
         for (const auto& seat : seats_) {
             if (seat.id == e.source && hit && e.source != e.target && seat.sprite) {
                 const Vec2 step{IsEnemy(seat.id) ? -32.f : 32.f, 4};
@@ -803,12 +936,70 @@ private:
             if (seat.id != e.target) continue;
             if (hit && seat.sprite) {
                 seat.sprite->runAction(Sequence::create(TintTo::create(0.1f,255,92,70),
-                    TintTo::create(0.2f,255,255,255),nullptr));
+                    TintTo::create(0.2f,seat.tone.r,seat.tone.g,seat.tone.b),nullptr));
             }
-            auto* number = Write(*this, floating, 28, {seat.x+53,413}, hit ? red : jade);
+            if (floating.empty()) continue;
+            const bool wound = hit && e.hpLost;
+            for (int n=0; n<11; ++n) {
+                const auto dir = Vec2::forAngle(n*0.5712f);
+                auto* spark = DrawNode::create();
+                spark->drawSegment(dir*6,dir*(n%2 ? 16.f:25.f),1.8f,wound?amber:Color4F(0.5f,1,1,1));
+                spark->setPosition(seat.x,396);
+                addChild(spark,4);
+                spark->runAction(Sequence::create(Spawn::create(MoveBy::create(0.22f,dir*48),
+                    FadeOut::create(0.25f),nullptr),RemoveSelf::create(),nullptr));
+            }
+            auto* number = Write(*this, floating, 43, {seat.x+31,404}, wound ? red : jade);
+            number->setLocalZOrder(5);
+            number->setScale(0.65f);
+            number->runAction(EaseBackOut::create(ScaleTo::create(0.19f,1)));
             number->enableOutline(Color4B::BLACK, 2);
             number->runAction(Sequence::create(MoveBy::create(0.35f,{0,42}),
                 FadeOut::create(0.2f), RemoveSelf::create(), nullptr));
+        }
+    }
+
+    void DrawAim(float dt) {
+        for (auto* dart : darts_) dart->setVisible(false);
+        aid_->clear();
+        if (!selected_ || !CanAct() || log_->isVisible() || panel_ != Panel::None) return;
+        pulse_ = std::fmod(pulse_ + dt * 1.35f, 1.f);
+        const auto start = Pose(*selected_).center + Vec2(0,81);
+        for (const auto& seat : seats_) {
+            if (seat.id != target_) continue;
+            const Vec2 tip(seat.x + (seat.x > start.x ? -30.f : 30.f),385);
+            const auto control = Vec2(start.x*0.63f + tip.x*0.37f, 481);
+            auto curve = [&](float t) {
+                const float u=1-t;
+                return start*(u*u)+control*(2*u*t)+tip*(t*t);
+            };
+            // Walk the curve by distance so the feathers never pile up near the apex.
+            const bool attack = IsEnemy(target_);
+            auto place = [&](int index, Vec2 p, Vec2 heading, float size) {
+                if (!attack) {
+                    Diamond(*aid_,p,size*0.37f,{0.03f,0.24f,0.24f,1});
+                    Diamond(*aid_,p,size*0.28f,{0.35f,1.f,0.86f,1});
+                    return;
+                }
+                auto* dart = darts_[index];
+                dart->setPosition(p);
+                dart->setRotation(-CC_RADIANS_TO_DEGREES(heading.getAngle()));
+                dart->setScale(size/dart->getContentSize().width);
+                dart->setVisible(true);
+            };
+            float next = pulse_*27.f;
+            int index = 0;
+            auto previous = start;
+            for (int i=1; i<=96 && index<static_cast<int>(darts_.size())-1; ++i) {
+                const auto p = curve(i/96.f);
+                next -= p.distance(previous);
+                if (next<=0 && p.distance(tip)>42) {
+                    place(index++,p,p-previous,22.f+i*0.05f);
+                    next += 27.f;
+                }
+                previous = p;
+            }
+            place(index,tip,tip-control,52.f+2.f*std::sin(pulse_*6.283185f));
         }
     }
 
@@ -834,6 +1025,7 @@ private:
             return;
         }
         if (dirty) Render();
+        DrawAim(dt);
     }
 
     void Leave(const char* notice = nullptr) {
@@ -869,12 +1061,12 @@ private:
         menu->setPosition(Vec2::ZERO);
         scene->addChild(menu);
         auto make = [menu](const char* text, float x, const ccMenuCallback& cb) {
-            auto* label = Label::createWithTTF(text, kFont, 20);
+            auto* label = Label::createWithTTF(text, kDisplay, 20);
             auto* item = MenuItemLabel::create(label, cb);
             item->setPosition(x,208);
             menu->addChild(item);
         };
-        make("返回主菜单", session_ ? 480.f : 559.f, [](Ref*) {
+        make("主菜单", session_ ? 480.f : 559.f, [](Ref*) {
             Director::getInstance()->replaceScene(CreateMainMenu());
         });
         if (!session_) make("再战一场", 397, [hero](Ref*) {
@@ -898,9 +1090,14 @@ private:
     BattleLog* log_ = nullptr;
     std::vector<Seat> seats_;
     Node* hud_ = nullptr;
+    Node* arrow_ = nullptr;
+    DrawNode* aid_ = nullptr;
+    std::array<Sprite*, 32> darts_{};
+    float pulse_ = 0;
     Node* overlay_ = nullptr;
     Panel panel_ = Panel::None;
     int page_ = 0;
+    int lastFocus_ = -1;
     int focus_ = -1;
     std::optional<int> selected_;
     ActorId target_ = core::kNoActor;

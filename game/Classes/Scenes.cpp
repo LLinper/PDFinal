@@ -1,3 +1,4 @@
+#include "DemoArt.h"
 #include "Scenes.h"
 
 #include <initializer_list>
@@ -16,9 +17,9 @@ namespace {
 
 using namespace cocos2d;
 
-constexpr auto kFont = "fonts/NotoSansSC-Regular.otf";
+constexpr auto kFont = art::kDisplayFont;
 const Color3B kText(239, 242, 249);
-const Color3B kFocused(124, 223, 219);
+const Color3B kFocused(255, 205, 107);
 
 enum class Page { MainMenu, Lobby, CharacterSelect, Quit };
 
@@ -50,11 +51,12 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
     if (!heading) {
         return nullptr;
     }
-    auto* background = LayerGradient::create(Color4B(22, 44, 57, 255), Color4B(12, 18, 29, 255));
-    background->setPosition(origin);
-    background->setContentSize(size);
-    scene->addChild(background);
-    heading->setTextColor(Color4B(kText));
+    art::Backdrop(*scene,art::kMenu);
+    art::Panel(*scene, center, size, {20,10,8,78});
+    art::Panel(*scene, center+Vec2(0,15), {362,359}, {181,128,63,240});
+    art::Panel(*scene, center+Vec2(0,15), {358,355}, {26,14,18,248});
+    art::Panel(*scene, center+Vec2(0,91), {287,1}, {181,128,63,240});
+    heading->setTextColor(Color4B(art::kFocus));
     heading->setPosition(center + Vec2(0, 143));
     scene->addChild(heading);
 
@@ -72,7 +74,12 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
         menu->addChild(item);
         items.push_back(item);
     }
-    menu->alignItemsVerticallyWithPadding(18);
+    menu->alignItemsVerticallyWithPadding(23);
+    for (auto* item : items) {
+        const auto at = item->getPosition() + menu->getPosition();
+        art::Panel(*scene,at,{260,44},{94,43,33,252});
+    }
+    menu->setLocalZOrder(1);
     items.front()->setColor(kFocused);
 
     auto* keyboard = EventListenerKeyboard::create();
@@ -141,6 +148,19 @@ cocos2d::Scene* CreateMainMenu(const char* notice) {
 
 // K1 的宝箱在 S06。独立用真实按键检查弹窗，不要求首战后立即进入宝箱。
 static bool VerifyTreasurePopup(Scene& scene) {
+    auto* icons = Node::create();
+    for (unsigned i=0; i<core::kRelicCount; ++i)
+        if (!art::Icon(*icons,true,i,{0,0},48)) return false;
+    for (unsigned i=0; i<core::kCardCount; ++i)
+        if (!art::CardImage(*icons,core::kCards[i],{0,0},{48,48})) return false;
+    for (unsigned i=0; i<4; ++i)
+        if (!art::Hero(*icons,i,{0,0},{48,48})) return false;
+    for (const char* path : {art::kEnemy,"art/EN-iron.png","art/EN-warlock.png","art/EN-horn.png",
+                             "art/EN-jaw.png","art/EN-ridge.png","art/EN-elite.png","art/EN-boss.png"}) {
+        auto* enemy = Sprite::create(path);
+        if (!enemy || enemy->getContentSize().width != 512 || enemy->getContentSize().height != 768)
+            return false;
+    }
     core::RewardChoice reward;
     reward.kind = core::RewardKind::Relic;
     reward.pending = true;

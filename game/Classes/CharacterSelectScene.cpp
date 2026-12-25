@@ -87,7 +87,7 @@ public:
 private:
     Label* Text(const std::string& text, Vec2 pos, float size,
                 Color3B color = art::kText) {
-        auto* label = Label::createWithTTF(text, "fonts/NotoSansSC-Regular.otf", size);
+        auto* label = Label::createWithTTF(text, art::kDisplayFont, size);
         if (!label) {
             labelsReady_ = false;
             return nullptr;
@@ -107,13 +107,14 @@ private:
         frames_.push_back(frame);
         art::Panel(*frame, Center(box), box.size, kGold);
         art::Panel(*this, Center(box), {198, 274}, {31, 21, 23, 247});
-        Text(c.name, {x, 454}, 34, art::kFocus);
-        art::Panel(*this, {x, 417}, {146, 1}, kGold);
-        Text("生命  " + std::to_string(c.maxHp), {x, 390}, 20);
+        art::Hero(*this,c.id,{x,441},{116,118});
+        Text(c.name, {x, 362}, 25, art::kFocus);
+        art::Panel(*this, {x, 344}, {146, 1}, kGold);
+        Text("生命  " + std::to_string(c.maxHp), {x, 326}, 17);
         Text("物攻 " + std::to_string(c.atkPhys) + "    魔攻 " +
-             std::to_string(c.atkMagic), {x, 355}, 19);
-        Text(Ability(c), {x, 307}, 16, art::kFocus);
-        selected_.push_back(Text("已选择", {x, 261}, 17));
+             std::to_string(c.atkMagic), {x, 302}, 16);
+        Text(Ability(c), {x, 278}, 15, art::kFocus);
+        selected_.push_back(Text("已选择", {x, 249}, 15));
     }
 
     void Refresh(const std::string& message = "") {
