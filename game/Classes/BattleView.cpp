@@ -307,6 +307,17 @@ public:
                Actor(kFirstEnemy + 2).hp == Actor(kFirstEnemy + 2).maxHp;
     }
 
+    // Scene-smoke only: read the same hint string that Render() puts above the hand.
+    std::string SmokeHint(bool select) {
+        focus_ = 0;
+        selected_.reset();
+        if (select) {
+            selected_ = 0;
+            target_ = FirstEnemy();
+        }
+        return Hint();
+    }
+
     void SmokeKey(bool attack) {
         // 仅在自动验收中缩短连续跳过回合的播放等待，仍逐条处理事件。
         if (!attack && time_ > 0.05f) time_ = 0.05f;
@@ -517,8 +528,11 @@ private:
         if (d.valid) {
             const auto prefix = TargetOf(card) == TargetKind::SingleEnemy ?
                 Name(id) + "  " : "全体敌人 / " + Name(id) + " 预览  ";
+            std::string details = d.lethal ? "    可击败" : Extra(card);
+            const auto support = World().PreviewSupport(Me(), card.id, id, Me());
+            if (support.valid) details += "    " + SupportText(support);
             return name + prefix + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
-                "    掉血 " + to_string(d.hpLost) + (d.lethal ? "    可击败" : Extra(card)) +
+                "    掉血 " + to_string(d.hpLost) + details +
                 (selected_ ? "     |     A/D 切换，点击敌人或 Enter 确认" :
                  TargetOf(card) == TargetKind::SingleEnemy ? "     |     点击选牌" : "     |     点击打出");
         }
@@ -1116,6 +1130,71 @@ Scene* Open(BattleView* view) {
     return view;
 }
 
+bool VerifyPreviewHints() {
+    auto makeWorld = [](std::uint8_t hero, core::CardId card, std::int16_t hp) {
+        core::BattleConfig config;
+        config.playerCount = 1;
+        config.enemyCount = 1;
+        config.enemyIds[0] = 0;
+        auto& player = config.players[0];
+        player.characterId = hero;
+        player.hp = hp;
+        player.deckCount = 10;
+        std::fill_n(player.deck, player.deckCount, card);
+        return core::World::Create(config, 77);
+    };
+    auto hint = [](core::World world, bool select) {
+        auto* view = new BattleView(std::move(world));
+        if (!Open(view)) return std::string();
+        return view->SmokeHint(select);
+    };
+    auto has = [](const std::string& text, const char* needle) {
+        return text.find(needle) != std::string::npos;
+    };
+    const struct {
+        std::uint8_t hero;
+        core::CardId card;
+        const char* support;
+    } cases[] = {
+        {0, 32, "护盾 +6"},  // 破阵斩
+        {1, 33, "护盾 +4"},  // 寒星
+        {3, 35, "护盾 +6"},  // 反攻
+        {3, 27, "护盾 +3"},  // 盾击
+    };
+    for (const auto& c : cases) {
+        const std::string text = hint(makeWorld(c.hero, c.card, 0), false);
+        if (!has(text, "伤害 ") || !has(text, c.support)) return false;
+    }
+    const std::string selected = hint(makeWorld(0, 32, 0), true);
+    if (!has(selected, "伤害 ") || !has(selected, "护盾 +6") || !has(selected, "切换")) return false;
+    const std::string plain = hint(makeWorld(0, 0, 0), false);
+    if (!has(plain, "伤害 ") || has(plain, "护盾 +") || has(plain, "回复 ")) return false;
+
+    const std::string heal = hint(makeWorld(2, 34, 34), false);
+    if (!has(heal, "伤害 ") || !has(heal, "回复 5")) return false;
+    const std::string half = hint(makeWorld(2, 34, 35), false);
+    if (!has(half, "伤害 ") || has(half, "回复")) return false;
+
+    core::World low = makeWorld(2, 34, 34);
+    core::Snapshot snapshot = low.Save();
+    snapshot.state.actors[core::kEnemyActorBase].hp = 6;
+    snapshot.checksum = core::SnapshotChecksum(snapshot.state);
+    core::World lethalWorld;
+    if (!lethalWorld.Load(snapshot)) return false;
+    const std::string lethal = hint(std::move(lethalWorld), false);
+    if (!has(lethal, "可击败") || has(lethal, "回复")) return false;
+
+    core::World unpowered = makeWorld(0, 32, 0);
+    snapshot = unpowered.Save();
+    snapshot.state.actors[core::kPlayerActorBase].energy = 0;
+    snapshot.checksum = core::SnapshotChecksum(snapshot.state);
+    core::World emptyEnergy;
+    if (!emptyEnergy.Load(snapshot)) return false;
+    const std::string noEnergy = hint(std::move(emptyEnergy), false);
+    if (!has(noEnergy, "能量耗尽") || has(noEnergy, "护盾 +")) return false;
+    return true;
+}
+
 }  // namespace
 
 bool DriveChapterBattle(cocos2d::Scene* scene, bool attack) {
@@ -1141,7 +1220,7 @@ bool VerifyBattleControls() {
     }
     auto* view = new BattleView(core::World::Create(config, 1));
     if (!Open(view)) return false;
-    const bool ok = view->SmokeControls();
+    const bool ok = view->SmokeControls() && VerifyPreviewHints();
     CCLOG("battle-ui smoke: %s", ok ? "OK" : "failed");
     return ok;
 }
