@@ -2,9 +2,9 @@
 
 > 程序设计范式 · 期末项目 ｜ 卡牌构筑 ｜ 单机冒险 + 双人局域网共斗
 >
-> **当前状态（2026-12-25，`main` `f1973b5`）**：v0.2 的规则层 K1、正式内容与 13 节点单机地图 K2/K3（PR #32）、单机奖励跳过 S1、战斗/牌堆界面 U1–U3 与七节点联机 L1–L2（PR #31）都已合入。当前 main 两配置自动测试为 `132 run / 20180 checks / 0 failed`，场景冒烟与七场景×两配置 LAN 14/14 通过；两台实体电脑、单机两条路线 GUI 人工验收尚未完成。
+> **当前状态（2026-12-26，`main` `dbddfdc`）**：v0.2 的规则层 K1、正式内容与 13 节点单机地图 K2/K3（PR #32）、单机奖励跳过 S1、战斗/牌堆界面 U1–U3 与七节点联机 L1–L2（PR #31）、C 的 G1/G2 正式美术（PR #34）以及战斗提示自身收益修复（PR #35）都已合入。当前 main 两配置自动测试为 `132 run / 20180 checks / 0 failed`，场景冒烟与七场景×两配置 LAN 14/14 通过；两台实体电脑、单机两条路线 GUI 人工验收尚未完成。
 >
-> **正式美术仍未合入**：C 的 G1/G2 正式美术尚未进入 `main`，`game/Resources` 仍是 11 张旧美术 PNG。因此这里不宣告 v0.2 已完成；正式美术合入并完成人工验收后再做发布收口。
+> **正式美术已合入，交付仍未收口**：PR #34 带来 G1/G2 的敌人与职业立绘、地图节点及战斗/奖励界面资源；`game/Resources/art` 现有 40 张 PNG（旧 11 张 + 新增 29 张），并新增 ZCOOL 小薇修订字体及 OFL 许可、修改说明。B 的 V5 评审建议通过，其指出的攻击牌自身护盾/治疗提示遗漏已由 PR #35 修复并补场景冒烟；但两台实体电脑 Q2、单机两条路线 GUI 通关 Q3 与最终发布仍未完成，因此这里不宣告 v0.2 发布完成。
 
 **一句话**：每个玩家带一套卡组，共享玩家阶段，一边出牌一边看敌人下一招。单机由 1 人走完 D1 的一章 13 节点、两次分叉；联机由两台机器各控 1 人，可选单场共斗或同房间七节点冒险。
 
@@ -57,15 +57,15 @@ game/ 表现层 ──命令、只读状态──►  core/ 规则层（纯 C++1
 
 依赖只能单向：`game → core`、`game → net`、`net → core`、`tests → core/net`。`core/` 不依赖引擎或画面；`tests.exe` 不加载 `game.exe` 或 cocos2d。
 
-| 目录 | 内容 | 当前状态（`main` `f1973b5`） |
+| 目录 | 内容 | 当前状态（`main` `dbddfdc`） |
 |---|---|---|
 | `core/` | 规则层静态库：`include/core/` 公共头 + `src/` 实现 | 已实现：战斗、牌堆、K2 正式内容（36 卡 / 6 遗物 / 7 敌）、K1 通用章节/群敌/营火/跳过、v5 快照 |
-| `game/` | cocos2d-x 表现层：`Classes/` + `Resources/` | 已实现：单机章控、13 节点地图 UI、练习、Shared `BattleView`（多敌/牌堆/退出确认）、LAN 大厅与阶段 HUD；G1/G2 正式美术待合入；当前 11 张旧美术 PNG |
+| `game/` | cocos2d-x 表现层：`Classes/` + `Resources/` | 已实现：单机章控、13 节点地图 UI、练习、Shared `BattleView`（多敌/牌堆/退出确认）、LAN 大厅与阶段 HUD；G1/G2 正式美术已随 PR #34 合入，`Resources/art` 共 40 张 PNG，PR #35 已补全攻击牌自身护盾/治疗提示 |
 | `net/` | 协议帧 / 字段、LAN 会话、单场与七节点会话 | 已实现：2 人主机权威、单场与七节点、选奖/跳过/准备、终局/断线 |
 | `tests/` | 控制台测试程序 + `run_lan_smoke.ps1` | 15 个 `test_*.cpp`；当前 main 两配置 `132 run / 20180 checks / 0 failed` |
 | `proj.win32/` | VS 解决方案和 4 个工程 | `core`、`net`、`tests`、`game` 都在 `PDFinal.sln` 中 |
-| `docs/` | 接口契约、规则定稿、内容表、架构图、D1 冻结 | 已按 K2/K3 合入后的内容与自动计数收口；G1/G2 美术与人工验收另记 |
-| `ai-logs/` | 人机协作与落地改动的可追溯记录 | 52 篇日志 + 索引 |
+| `docs/` | 接口契约、规则定稿、内容表、架构图、D1 冻结 | 已按 K2/K3 内容与 G1/G2 美术合入后的自动计数收口；Q2/Q3 人工验收另记 |
+| `ai-logs/` | 人机协作与落地改动的可追溯记录 | 55 篇日志 + 索引 |
 | `third_party/` | 引擎获取、许可证说明 | 引擎本体不入 git |
 
 架构与调用关系见 [docs/README.md](docs/README.md)；改代码前先读 [docs/01_接口约定.md](docs/01_接口约定.md) 和 [docs/02_设计定稿_规则与实现方案.md](docs/02_设计定稿_规则与实现方案.md)。
@@ -125,7 +125,7 @@ $LASTEXITCODE
 
 正常启动会打开 **1920×1080** 的可缩放窗口。界面仍按 960×600 设计空间布局，`SHOW_ALL` 等比放大并保留 16:10 比例，因此角色卡、地图和战斗 HUD 的相对位置不变；窗口变小时也保持同一逻辑布局，不会裁掉角色。
 
-`--scene-smoke` 成功时退出码 0。Debug 日志应含 `battle-ui smoke: OK`、`scene-smoke initial relics, treasure popup and LAN HUD OK`、`scene-smoke victory reward and map OK`、`scene-smoke restored chapter checksum=...`、`scene-smoke restart hero=0 seed=1 -> 2`、`scene-smoke defeat result and menu OK`；Release 仅打印引擎 Ready 信息但退出码 0。它覆盖场景接线与主要出口，不是真机或整章人工验收的替代品。
+`--scene-smoke` 成功时退出码 0。Debug 日志应含 `battle-ui smoke: OK`、`scene-smoke initial relics, treasure popup and LAN HUD OK`、`scene-smoke victory reward and map OK`、`scene-smoke restored chapter checksum=...`、`scene-smoke restart hero=0 seed=1 -> 2`、`scene-smoke defeat result and menu OK`；Release 仅打印引擎 Ready 信息但退出码 0。PR #34 起场景冒烟还检查 36 张卡、6 件遗物、4 个职业和 8 张敌人图的加载；PR #35 起还核对破阵斩、寒星、晨曦、反攻、盾击的自身护盾/治疗提示及半血、击杀最后敌人、能量不足等边界；它不是真机或整章人工验收的替代品。
 
 LAN 自动冒烟在已构建的 `tests.exe` 上跑，不需要打开游戏窗口：
 
@@ -188,7 +188,7 @@ foreach ($cfg in 'Debug','Release') {
 | ≥2 角色，各自牌组与专属机制 | 4 个角色（战士 / 法师 / 修女 / 守卫），每人 9 张职业牌池（8 张基础 + 1 张仅奖励牌）、初始牌组 10 张；单机选 1 个，局域网当前固定为战士 + 法师 |
 | 抽牌 / 手牌 / 弃牌 / 洗牌 + 能量 | `World::Step` 内的牌堆操作 + `Event::CardMoved` 等事件 |
 | 效果结算：优先级、清除时机、中毒叠层衰减、是否穿盾 | `docs/02` 定稿，`Step` 实现，`tests/` 逐条断言 |
-| ≥3 遗物，覆盖战斗开始 / 出牌 / 回合结束 | 6 件遗物（1 件初始 + 5 件宝箱）；战斗开始有铁誓、出牌时有连击、回合结束有余烬 / 旧炉芯 / 荆棘环；G1/G2 正式美术尚未合入 |
+| ≥3 遗物，覆盖战斗开始 / 出牌 / 回合结束 | 6 件遗物（1 件初始 + 5 件宝箱）；战斗开始有铁誓、出牌时有连击、回合结束有余烬 / 旧炉芯 / 荆棘环；G1/G2 正式美术已随 PR #34 合入 |
 | ≥2 普通敌人 + 1 首领，意图可见，≥1 随状态改变 | 7 个敌人（山贼、重甲兵、术士、虚弱术士、甲虫、小 BOSS、首领）；小 BOSS 与首领有按血量切换的两阶段意图，内容表 + `Event::IntentChanged` + 战斗界面意图显示 |
 | 单机 ≥1 章：分支、战后选牌、首领 | 13 节点、两次分叉、群敌、营火、宝箱和 13 节点地图 UI 已合入；四职业 × 四路线规则层通关与两配置自动回归通过；单机两条路线 GUI 人工通关仍待 Q3 |
 | 局域网 2 人：创建 / 加入 / 准备 / 打完一场 | `net/` + `LanScenes` + `BattleView`：单场入口保留；另已实现同房间七节点、独立选奖/跳过、营火、准备、终局与断线，并有两配置 14 组回环 LAN 自动化（两台实体机仍待验收） |
