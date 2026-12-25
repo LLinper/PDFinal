@@ -75,7 +75,8 @@ core/
 - [x] `DamageResolver`：伤害八步（含护盾吸收、吸血、上限截断）；「回合结束」遗物直伤**不进**八步，走 `DealRawDamage`
 - [x] `Rng::Next / Range`：xorshift32 + 拒绝采样（`DeckOps.cpp`）；随机用点按 `docs/01` §9 接上（洗牌 / 抽牌 / 敌人选目标）
 - [x] `Adventure`：跨战斗继承、战后选牌与跳过、宝箱选遗物与跳过、章节胜负与快照恢复
-- [x] K1（2026-12-22）：`ChapterDef/NodeDef/EncounterDef` 通用蓝图、D1 13 节点/两次分叉、1～3 敌、营火 1/7、v5 快照；正式敌人/卡表数值由 B 的 K2 合入
+- [x] K1（2026-12-22）：`ChapterDef/NodeDef/EncounterDef` 通用蓝图、D1 13 节点/两次分叉、1～3 敌、营火 1/7、v5 快照
+- [x] K2/K3（2026-12-25，PR #32）：正式内容表 36 卡 / 6 遗物 / 7 敌（含小Boss和首领两阶段）、13 节点遭遇与群敌，和单机地图/流程配套合入
 - [x] S1（2026-12-22）：`Adventure::SkipReward` 正式跳过，不追加牌/遗物、不改 RNG；快照遗物校验允许已清宝箱跳过
 - [x] 联机奖励接口（2026-12-22）：`DrawCardReward / DrawRelicReward / DrawTeamRewards` 供单机与主机共用，双人按 0→1 接续同一 RNG，满 40 张自动跳过且不耗 RNG
 
