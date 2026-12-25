@@ -37,7 +37,7 @@ public:
     }
 
 private:
-    Scene* Map() {
+    Scene* Map(const char* notice = nullptr) {
         const auto self = shared_from_this();
         const auto& state = adventure_.State();
         auto* scene = CreateMapScene(state, state.currentNode,
@@ -52,6 +52,15 @@ private:
         info->deckCount = state.deckCount;
         scene->setUserObject(info);
         info->release();
+
+        if (notice) {
+            auto* label = cocos2d::Label::createWithTTF(notice, "fonts/NotoSansSC-Regular.otf", 18);
+            if (label) {
+                label->setPosition({480,470});
+                label->setColor({239,135,116});
+                scene->addChild(label, 10);
+            }
+        }
 
         if (state.reward.pending) {
             auto* popup = CreateRewardPopup(state.reward,
@@ -75,6 +84,14 @@ private:
         return scene;
     }
 
+    void RestoreMap(const core::RunSnapshot& before, const char* notice = nullptr) {
+        if (!adventure_.Load(before)) {
+            Show(CreateMainMenu("无法恢复战前进度"));
+            return;
+        }
+        Show(Map(notice));
+    }
+
     void Enter(std::uint8_t index) {
         // EnterNode 会先移动 currentNode，退出时必须回到选择节点之前。
         const auto before = adventure_.Save();
@@ -85,20 +102,18 @@ private:
         }
         auto world = core::World::Create(adventure_.MakeBattleConfig(), adventure_.State().rngState);
         if (!world.IsValid()) {
-            Show(CreateMainMenu("无法创建章节战斗"));
+            RestoreMap(before, "无法创建章节战斗，已恢复节点选择");
             return;
         }
         const auto self = shared_from_this();
         auto* battle = CreateChapterBattle(std::move(world),
             [self](const core::BattleState& final) { self->CompleteBattle(final); },
-            [self, before] {
-                if (!self->adventure_.Load(before)) {
-                    Show(CreateMainMenu("无法恢复战前进度"));
-                    return;
-                }
-                Show(self->Map());
-            });
-        Show(battle ? battle : CreateMainMenu("无法打开战斗场景"));
+            [self, before] { self->RestoreMap(before); });
+        if (!battle) {
+            RestoreMap(before, "战斗界面暂不可用，已恢复节点选择");
+            return;
+        }
+        Show(battle);
     }
 
     void CompleteBattle(const core::BattleState& final) {

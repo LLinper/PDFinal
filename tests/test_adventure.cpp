@@ -4,6 +4,7 @@
 #include "../core/src/AdventureInternal.h"
 
 #include <algorithm>
+#include <initializer_list>
 
 using namespace core;
 
@@ -481,16 +482,16 @@ void Test_Adventure_ChooseRelic() {
     CHECK(state.reward.kind == RewardKind::Relic);
     CHECK(state.reward.count == 3);
     CHECK(state.rngState != oldRngState);  // 宝箱候选消耗同一个 Rng
-    bool seen[4]{};
+    bool seen[6]{};
     for (std::uint8_t i = 0; i < 3; ++i) {
         const RelicId relic = state.reward.relics[i];
-        CHECK(relic >= 1 && relic <= 3);
-        if (relic >= 1 && relic <= 3) {
+        CHECK(relic >= 1 && relic <= 5);
+        if (relic >= 1 && relic <= 5) {
             CHECK(!seen[relic]);
             seen[relic] = true;
         }
     }
-    CHECK(seen[1] && seen[2] && seen[3]);  // 三件未拥有宝箱遗物都应进入候选
+    CHECK(std::count(seen + 1, seen + 6, true) == 3);  // 五件未拥有遗物中无放回抽三件
     CHECK(adventure.MakeBattleConfig().enemyCount == 0);
 
     CHECK(adventure.EnterNode(7).code == RunCode::NotPending);
@@ -706,8 +707,8 @@ void Test_Adventure_RewardDeterministic() {
     CHECK(second.ApplyBattleResult(changed).code == RunCode::Ok);
 
     const CardId* pool = kCharacters[0].pool;
-    const CardId expectedFirst[] = {pool[2], pool[4], pool[5]};
-    const CardId expectedSecond[] = {pool[0], pool[6], pool[1]};
+    const CardId expectedFirst[] = {pool[2], pool[4], pool[7]};
+    const CardId expectedSecond[] = {pool[6], pool[8], pool[1]};
     const RewardChoice& r1 = first.State().reward;
     const RewardChoice& r2 = second.State().reward;
     CHECK(r1.pending && r1.count == 3);
@@ -715,8 +716,8 @@ void Test_Adventure_RewardDeterministic() {
     CHECK(!std::equal(r1.cards, r1.cards + 3, r2.cards));
     CHECK(std::equal(r1.cards, r1.cards + 3, expectedFirst));
     CHECK(std::equal(r2.cards, r2.cards + 3, expectedSecond));
-    CHECK(first.State().rngState == 0x25B2331Au);
-    CHECK(second.State().rngState == 0xE8358359u);
+    CHECK(first.State().rngState == 0x19F91CB2u);
+    CHECK(second.State().rngState == 0x538F61B6u);
 
     const std::uint32_t before = final.rngState;
     CHECK(a.ApplyBattleResult(final).code == RunCode::Ok);
@@ -982,6 +983,9 @@ void Test_Adventure_Create() {
             NodeKind::Battle, NodeKind::Battle, NodeKind::Rest, NodeKind::Boss
         };
         const std::uint8_t expectedEnemyCount[13] = {1,1,2,1,1,1,0,1,3,3,1,0,1};
+        const std::uint16_t expectedEnemyIds[13][kMaxEncounterEnemies] = {
+            {0}, {1}, {4,4}, {3}, {1}, {6}, {}, {0}, {5,5,5}, {5,5,5}, {0}, {}, {2}
+        };
 
         for (std::uint8_t i = 0; i < 13; ++i) {
             const MapNode& node = state.nodes[i];
@@ -991,11 +995,14 @@ void Test_Adventure_Create() {
             CHECK(node.next[0] == expectedNext[i][0]);
             CHECK(node.next[1] == expectedNext[i][1]);
             CHECK(node.encounter.enemyCount == expectedEnemyCount[i]);
+            for (std::uint8_t e = 0; e < expectedEnemyCount[i]; ++e) {
+                CHECK(node.encounter.enemyIds[e] == expectedEnemyIds[i][e]);
+            }
             CHECK(!node.cleared);
         }
         CHECK(state.nodes[2].encounter.enemyIds[0] == state.nodes[2].encounter.enemyIds[1]);
-        CHECK(state.nodes[8].encounter.enemyIds[0] == 0);
-        CHECK(state.nodes[9].encounter.enemyIds[2] == 0);
+        CHECK(state.nodes[8].encounter.enemyIds[0] == 5);
+        CHECK(state.nodes[9].encounter.enemyIds[2] == 5);
         CHECK(state.nodes[12].encounter.enemyIds[0] == 2);
     }
 
@@ -1086,7 +1093,7 @@ void Test_Adventure_BlueprintRules() {
 }
 
 void Test_Adventure_GroupBattle() {
-    // 上支路 S02：两个相同占位敌人；建局必须得到 1 玩家 + 2 敌人。
+    // 上支路 S02：两只虚弱术士；建局必须得到 1 玩家 + 2 敌人。
     Adventure two = Adventure::Create(0, 12345);
     CHECK(two.IsValid());
     if (!two.IsValid()) return;
@@ -1099,7 +1106,7 @@ void Test_Adventure_GroupBattle() {
     BattleConfig config = two.MakeBattleConfig();
     CHECK(config.playerCount == 1);
     CHECK(config.enemyCount == 2);
-    CHECK(config.enemyIds[0] == 0 && config.enemyIds[1] == 0);
+    CHECK(config.enemyIds[0] == 4 && config.enemyIds[1] == 4);
     World twoWorld = World::Create(config, two.State().rngState);
     CHECK(twoWorld.IsValid());
     if (twoWorld.IsValid()) {
@@ -1130,7 +1137,7 @@ void Test_Adventure_GroupBattle() {
     CHECK(two.State().hp == 30);
     CHECK(two.State().reward.pending);
 
-    // 上支路 S08：三个甲虫占位；建局必须得到 1 玩家 + 3 敌人并通过四槽。
+    // 上支路 S08：三只甲虫；建局必须得到 1 玩家 + 3 敌人并通过四槽。
     Adventure three = Adventure::Create(0, 12345);
     CHECK(three.IsValid());
     if (!three.IsValid()) return;
@@ -1146,7 +1153,7 @@ void Test_Adventure_GroupBattle() {
     CHECK(three.EnterNode(8).code == RunCode::Ok);
     BattleConfig config3 = three.MakeBattleConfig();
     CHECK(config3.enemyCount == 3);
-    CHECK(config3.enemyIds[0] == 0 && config3.enemyIds[1] == 0 && config3.enemyIds[2] == 0);
+    CHECK(config3.enemyIds[0] == 5 && config3.enemyIds[1] == 5 && config3.enemyIds[2] == 5);
     World threeWorld = World::Create(config3, three.State().rngState);
     CHECK(threeWorld.IsValid());
     if (threeWorld.IsValid()) {
@@ -1356,4 +1363,65 @@ void Test_Adventure_RewardSemantics() {
     Adventure target = treasure;
     CHECK(!target.Load(bad));
     CHECK(target.Save().checksum == treasureSnapshot.checksum);
+}
+
+// 实际 Adventure 奖励流程验证新增内容可抽取、领取、存取档并继承。
+void Test_Adventure_K2bRewards() {
+    int cardSeen[4]{};
+    int relicSeen[6]{};
+    int relicClaimed[6]{};
+    const std::uint8_t beforeChest[] = {0,1,2,5};
+    for (std::uint8_t c = 0; c < 4; ++c) {
+        for (std::uint32_t seed = 1; seed <= 32; ++seed) {
+            Adventure a = Adventure::Create(c, seed);
+            CHECK(a.IsValid());
+            if (!a.IsValid()) return;
+            for (std::uint8_t node : beforeChest) {
+                CHECK(a.EnterNode(node).code == RunCode::Ok);
+                BattleState final{};
+                if (!MakeFinalBattleState(a, Outcome::Victory, 30, final)) return;
+                CHECK(a.ApplyBattleResult(final).code == RunCode::Ok);
+                const auto reward = a.State().reward;
+                CHECK(reward.pending && reward.kind == RewardKind::Card && reward.count == 3);
+                std::uint8_t pick = 0;
+                for (std::uint8_t i = 0; i < reward.count; ++i) {
+                    const CardId id = reward.cards[i];
+                    CHECK((id >= c * 8 && id < c * 8 + 8) || id == 32 + c);
+                    for (int j = 0; j < i; ++j) CHECK(reward.cards[j] != id);
+                    if (id == 32 + c) { ++cardSeen[c]; pick = i; }
+                }
+                const auto before = a.State().deckCount;
+                CHECK(a.ChooseReward(pick).code == RunCode::Ok);
+                CHECK(a.State().deckCount == before + 1);
+                CHECK(a.State().deck[before] == reward.cards[pick]);
+            }
+            CHECK(a.EnterNode(6).code == RunCode::Ok);
+            const auto reward = a.State().reward;
+            CHECK(reward.pending && reward.kind == RewardKind::Relic && reward.count == 3);
+            std::uint8_t pick = 0;
+            for (std::uint8_t i = 0; i < reward.count; ++i) {
+                const RelicId id = reward.relics[i];
+                CHECK(id >= 1 && id <= 5);
+                if (id >= 1 && id <= 5) ++relicSeen[id];
+                for (int j = 0; j < i; ++j) CHECK(reward.relics[j] != id);
+                if (id >= 4) pick = i;
+            }
+            Adventure restored;
+            CHECK(restored.Load(a.Save()));
+            CHECK(restored.ChooseReward(pick).code == RunCode::Ok);
+            if (reward.relics[pick] < 6) ++relicClaimed[reward.relics[pick]];
+            CHECK(restored.State().relicCount == 2);
+            CHECK(restored.State().relics[1] == reward.relics[pick]);
+            CHECK(restored.EnterNode(7).code == RunCode::Ok);
+            const auto config = restored.MakeBattleConfig();
+            CHECK(config.players[0].relics[1] == reward.relics[pick]);
+            CHECK(config.players[0].deckCount == 14);
+            for (int j = 0; j < config.players[0].deckCount; ++j)
+                CHECK(config.players[0].deck[j] == restored.State().deck[j]);
+            CHECK(World::Create(config, restored.State().rngState).IsValid());
+        }
+    }
+    for (int count : cardSeen) CHECK(count > 0);
+    for (int id = 1; id <= 5; ++id) CHECK(relicSeen[id] > 0);
+    CHECK(relicClaimed[4] > 0 && relicClaimed[5] > 0);
 }

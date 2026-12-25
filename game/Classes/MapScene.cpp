@@ -1,8 +1,11 @@
 #include "MapScene.h"
 #include "DemoArt.h"
+#include "core/Content.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -13,12 +16,34 @@ using Key = EventKeyboard::KeyCode;
 using Index = std::uint8_t;
 using Clock = std::chrono::steady_clock;
 
-// Only the presentation of this chapter is fixed. Edges come from RunState.
-Vec2 Position(Index i, Index count) {
-    static const Vec2 slots[] = {{96,388},{96,220},{248,304},{402,388},
-                                 {402,220},{554,304},{710,304},{864,304}};
-    if (count == 8) return slots[i];
-    return {74.f + 116.f * (i % 8), 380.f - 152.f * (i / 8)};
+// The D1 chapter has nine columns. Coordinates are presentation-only;
+// layer and branch membership are read from the snapshot, not node IDs.
+constexpr float kNodeWidth = 88.f;
+constexpr float kNodeHeight = 108.f;
+constexpr int kRouteLength = 9;
+using Positions = std::array<Vec2, core::kMaxMapNodes>;
+
+bool HasMap(const core::RunState& run) {
+    return run.chapterId < core::kChapterCount &&
+           run.nodeCount > 0 && run.nodeCount <= core::kMaxMapNodes &&
+           run.nodeCount == core::kChapters[run.chapterId].nodeCount;
+}
+
+Positions Layout(const core::RunState& run) {
+    Positions positions{};
+    if (!HasMap(run)) return positions;
+    for (Index i = 0; i < run.nodeCount; ++i) {
+        const auto layer = run.nodes[i].layer;
+        int siblings = 0, ordinal = 0;
+        for (Index j = 0; j < run.nodeCount; ++j) {
+            if (run.nodes[j].layer != layer) continue;
+            if (j < i) ++ordinal;
+            ++siblings;
+        }
+        positions[i] = {76.f + 101.f * layer,
+                        siblings == 1 ? 302.f : 386.f - 168.f * ordinal};
+    }
+    return positions;
 }
 
 template<class Visit>
@@ -33,33 +58,51 @@ void EachNext(const core::RunState& run, Index i, Visit visit) {
 // Filter input on the snapshot only. Adventure owns validation and progression.
 std::vector<Index> Choices(const core::RunState& run) {
     std::vector<Index> result;
-    if (run.nodeCount > core::kMaxMapNodes || run.reward.pending ||
+    if (!HasMap(run) || run.reward.pending ||
         run.outcome != core::RunOutcome::Ongoing) return result;
     auto add = [&](Index i) {
         if (i < run.nodeCount && !run.nodes[i].cleared &&
-            (result.empty() || result.front() != i)) result.push_back(i);
+            std::find(result.begin(), result.end(), i) == result.end()) result.push_back(i);
     };
     if (run.currentNode == core::kNoNode) {
-        add(0);
-        add(1);
+        const auto& chapter = core::kChapters[run.chapterId];
+        for (Index i = 0; i < chapter.entryCount && i < core::kMaxChapterEntries; ++i)
+            add(chapter.entries[i]);
     } else if (run.currentNode < run.nodeCount && run.nodes[run.currentNode].cleared) {
         EachNext(run, run.currentNode, add);
     }
     return result;
 }
 
-const char* Title(Index kind) {
-    switch (static_cast<core::NodeKind>(kind)) {
-    case core::NodeKind::Battle: return "战斗";
+std::string Title(const core::MapNode& node) {
+    switch (static_cast<core::NodeKind>(node.kind)) {
+    case core::NodeKind::Battle:
+        return node.encounter.enemyCount > 1 ?
+            "群敌 ×" + std::to_string(node.encounter.enemyCount) : "战斗";
     case core::NodeKind::Treasure: return "宝箱";
     case core::NodeKind::Boss: return "首领";
+    case core::NodeKind::Rest: return "营火";
     }
     return "未知";
+}
+
+std::string Detail(const core::MapNode& node) {
+    const auto kind = static_cast<core::NodeKind>(node.kind);
+    if (kind == core::NodeKind::Treasure) return "遗物三选一";
+    if (kind == core::NodeKind::Rest) return "恢复生命";
+    if (kind == core::NodeKind::Boss) return "最终战";
+    const auto& encounter = node.encounter;
+    if (!encounter.enemyCount || encounter.enemyCount > core::kMaxEncounterEnemies ||
+        encounter.enemyIds[0] >= core::kEnemyCount) return "";
+    for (Index i = 1; i < encounter.enemyCount; ++i)
+        if (encounter.enemyIds[i] != encounter.enemyIds[0]) return "混合敌群";
+    return core::kEnemies[encounter.enemyIds[0]].name;
 }
 
 class AdventureMap final : public Scene {
     std::vector<Index> choices_;
     Index count_ = 0;
+    Positions positions_{};
     size_t selected_ = 0;
     DrawNode* frame_ = nullptr;
     std::function<void(Index)> enter_;
@@ -78,10 +121,10 @@ class AdventureMap final : public Scene {
 
     void Focus() {
         if (choices_.empty()) return;
-        const auto p = Position(choices_[selected_], count_);
+        const auto p = positions_[choices_[selected_]];
         frame_->clear();
         for (int n = 0; n < 3; ++n) {
-            const Vec2 d(54.f + n, 52.f + n);
+            const Vec2 d(kNodeWidth / 2 + 2.f + n, kNodeHeight / 2 + 2.f + n);
             frame_->drawRect(p - d, p + d, Color4F(Color4B(232,189,93,255)));
         }
     }
@@ -118,8 +161,8 @@ class AdventureMap final : public Scene {
             if (back_.containsPoint(p)) return Dispatch(true);
             if (confirm_.containsPoint(p)) return Dispatch(false);
             for (size_t n = 0; n < choices_.size(); ++n) {
-                const auto c = Position(choices_[n], count_);
-                if (Rect(c.x - 52, c.y - 50, 104, 100).containsPoint(p)) {
+                const auto c = positions_[choices_[n]];
+                if (Rect(c.x - kNodeWidth / 2, c.y - kNodeHeight / 2, kNodeWidth, kNodeHeight).containsPoint(p)) {
                     selected_ = n;
                     return Focus();
                 }
@@ -135,7 +178,8 @@ public:
     void Build(const core::RunState& run, Index focus,
                const std::function<void(Index)>& enter, const std::function<void()>& quit) {
         setName("冒险地图");
-        count_ = run.nodeCount <= core::kMaxMapNodes ? run.nodeCount : 0;
+        count_ = HasMap(run) ? run.nodeCount : 0;
+        positions_ = Layout(run);
         choices_ = Choices(run);
         enter_ = enter;
         quit_ = quit;
@@ -144,12 +188,12 @@ public:
         art::Panel(*this, {480,300}, {960,600}, {18,13,10,106});
         art::Panel(*this, {480,544}, {916,76});
         Text("冒险地图", {131,544}, 32, art::kFocus);
-        // All routes in this chapter visit six nodes, including treasure.
+        // D1: every route visits nine nodes, including treasure and rest.
         int cleared = 0;
         for (Index i = 0; i < count_; ++i) {
             if (run.nodes[i].cleared) ++cleared;
         }
-        Text("进度  " + std::to_string(cleared) + "/6", {325,544}, 21, jade);
+        Text("进度  " + std::to_string(cleared) + "/" + std::to_string(kRouteLength), {325,544}, 21, jade);
         Text("生命  " + std::to_string(run.hp) + " / " + std::to_string(run.maxHp) +
              "       牌组  " + std::to_string(run.deckCount) +
              "       遗物  " + std::to_string(run.relicCount), {660,544}, 21, art::kText);
@@ -160,24 +204,35 @@ public:
             EachNext(run, i, [&](Index j) {
                 const bool active = i == run.currentNode &&
                     std::find(choices_.begin(), choices_.end(), j) != choices_.end();
-                roads->drawSegment(Position(i,count_), Position(j,count_), 2.f,
-                    active ? Color4F(Color4B(232,189,93,255)) : Color4F(0.62f,0.55f,0.43f,1.f));
+                const bool travelled = run.nodes[i].cleared && run.nodes[j].cleared;
+                const auto delta = positions_[j] - positions_[i];
+                // Intersect each node border along the actual edge direction.
+                const float scale = std::max(std::abs(delta.x) / (kNodeWidth / 2),
+                                             std::abs(delta.y) / (kNodeHeight / 2));
+                if (scale <= 0.f) return;
+                const auto inset = delta * (1.f / scale);
+                roads->drawSegment(positions_[i] + inset, positions_[j] - inset, 2.f,
+                    active ? Color4F(Color4B(232,189,93,255)) : travelled ?
+                    Color4F(Color4B(138,221,192,255)) : Color4F(0.46f,0.40f,0.33f,1.f));
             });
         }
         for (Index i = 0; i < count_; ++i) {
             const auto& node = run.nodes[i];
-            const auto p = Position(i,count_);
+            const auto p = positions_[i];
             const auto it = std::find(choices_.begin(), choices_.end(), i);
             const bool open = it != choices_.end();
             if (open && i == focus) selected_ = static_cast<size_t>(it - choices_.begin());
             const bool here = i == run.currentNode;
             const auto color = here || node.cleared ? jade : open ? art::kFocus : muted;
-            art::Panel(*this, p, {104,100}, open ? Color4B(77,47,22,250) : art::kPanel);
-            Text("第" + std::to_string(node.layer + 1) + "层", p + Vec2(0,31), 15, muted);
-            Text(Title(node.kind), p, 23, color);
+            art::Panel(*this, p, {kNodeWidth,kNodeHeight}, open ? Color4B(77,47,22,250) :
+                node.cleared ? Color4B(26,55,49,246) : art::kPanel);
+            Text("S" + std::string(i < 10 ? "0" : "") + std::to_string(i),
+                 p + Vec2(0,37), 13, muted);
+            Text(Title(node), p + Vec2(0,13), 18, color);
+            Text(Detail(node), p - Vec2(0,9), 13, color);
             Text(here ? (node.cleared ? "当前·完成" : "当前位置") :
                  node.cleared ? "已完成" : open ? "可进入" : "不可达",
-                 p - Vec2(0,31), 16, color);
+                 p - Vec2(0,35), 14, color);
         }
         frame_ = DrawNode::create();
         addChild(frame_);

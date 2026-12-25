@@ -245,25 +245,25 @@ ChapterResult PlayChapter(std::uint8_t characterId, std::uint32_t seed) {
 }  // namespace
 
 void Test_Chapter_ClearRun() {
-    // 四个角色都用固定种子真打一整章，必须走到终局（通关或倒在首领），
+    // 四个角色都用固定种子真打一整章，必须走到终局（通关或在战斗中败北），
     // 中途每一场都是真的 World，不是造出来的战果。
     //
-    // 现状（12-14，种子 12345，下面的固定策略）：只有法师通关，战士 / 修女 / 守卫
-    // 都倒在首领。这是单人难度与角色强度的平衡问题，不是流程问题——
-    // 首领 180 血、18/10 的伤害是按双人配合调的，修女 / 守卫本身是辅助位。
-    // 所以这里只要求"跑完"，"能不能赢"由下一条用例单独盯。
+    // K2b 加入新卡及遗物；固定出牌策略不代表最优玩法。
+    // 本用例保留真实战败及其回写检查，能否通关由下一条用例单独盯。
+    bool sawDefeat = false;
     for (std::uint8_t id = 0; id < kCharacterCount; ++id) {
         const ChapterResult result = PlayChapter(id, 12345u);
         CHECK(result.finished);
         CHECK(result.battles >= 1);
         CHECK(result.outcome != RunOutcome::Ongoing);
+        sawDefeat = sawDefeat || result.outcome == RunOutcome::Defeat;
     }
+    CHECK(sawDefeat);
 }
 
 void Test_Chapter_VictoryReachable() {
-    // K1 的敌人 ID 还是占位数值，正式平衡归 K2。这里只留一条可复现的胜利链：
-    // 种子5、法师、下支路，固定策略能走到 S12 并打赢当前首领。
-    // B 的 K2 换正式表后要重找种子/策略并更新这条验收线。
+    // K2a 正式敌人表复测：保留 K1 的法师 seed=5、下支路及固定策略。
+    // 仍须实际打完七场、在 S12 战胜最终首领。
     const ChapterResult result = PlayChapter(1, 5u);
     CHECK(result.finished);
     CHECK(result.outcome == RunOutcome::Victory);

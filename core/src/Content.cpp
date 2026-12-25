@@ -53,6 +53,16 @@ constexpr CardDef kCards[] = {
     {29,1,0,{{EffectVerb::Draw,TargetKind::Self,DamageKind::None,2,0}},1,"抽牌"},
     {30,1,0,{{EffectVerb::Energy,TargetKind::Self,DamageKind::None,2,0}},1,"蓄能"},
     {31,2,0,{{EffectVerb::Shield,TargetKind::AllAllies,DamageKind::Phys,0,50}},1,"坚守"},
+
+    // 32~35 K2b：各职业新增奖励牌，不进入初始牌组
+    {32,1,0,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,0,125},
+             {EffectVerb::Shield,TargetKind::Self,DamageKind::Phys,0,75}},2,"破阵斩"},
+    {33,1,0,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,0,60},
+             {EffectVerb::Shield,TargetKind::Self,DamageKind::None,4,0}},2,"寒星"},
+    {34,1,0,{{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Magic,0,75},
+             {EffectVerb::Heal,TargetKind::Self,DamageKind::None,3,0}},2,"晨曦"},
+    {35,1,0,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,0,150},
+             {EffectVerb::Shield,TargetKind::Self,DamageKind::Phys,0,100}},2,"反攻"}
 };
 
 
@@ -60,33 +70,35 @@ constexpr RelicDef kRelics[] = {
     {0,RelicTiming::Passive,RelicObtain::Initial,{EffectVerb::DamageBonus,TargetKind::Self,DamageKind::None,2,0},"战意"},
     {1,RelicTiming::BattleStart,RelicObtain::Treasure,{EffectVerb::Shield,TargetKind::Self,DamageKind::None,5,0},"铁誓"},
     {2,RelicTiming::CardPlayed,RelicObtain::Treasure,{EffectVerb::Shield,TargetKind::Self,DamageKind::None,1,0},"连击"},
-    {3,RelicTiming::TurnEnd,RelicObtain::Treasure,{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Phys,3,0},"余烬"}
+    {3,RelicTiming::TurnEnd,RelicObtain::Treasure,{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Phys,3,0},"余烬"},
+    {4,RelicTiming::TurnEnd,RelicObtain::Treasure,{EffectVerb::Heal,TargetKind::Self,DamageKind::None,1,0},"旧炉芯"},
+    {5,RelicTiming::TurnEnd,RelicObtain::Treasure,{EffectVerb::Poison,TargetKind::AllEnemies,DamageKind::None,1,0,StatusId::Poison},"荆棘环"}
 };
 
 constexpr CharacterDef kCharacters[] = {
     // 战士
-    {0,70,8,6,2,0,0,0,{0,1,2,3,4,5,6,7},8,{0,0,0,0,0,1,1,1,3,6},10,"战士"},
+    {0,70,8,6,2,0,0,0,{0,1,2,3,4,5,6,7,32},9,{0,0,0,0,0,1,1,1,3,6},10,"战士"},
 
     // 法师
-    {1,70,6,10,0,2,0,0,{8,9,10,11,12,13,14,15},8,{8,8,8,8,9,10,11,11,12,14},10,"法师"},
+    {1,70,6,10,0,2,0,0,{8,9,10,11,12,13,14,15,33},9,{8,8,8,8,9,10,11,11,12,14},10,"法师"},
 
     // 修女
-    {2,70,5,8,0,0,2,0,{16,17,18,19,20,21,22,23},8, {16,16,16,17,18,18,19,19,20,22},10,"修女"},
+    {2,70,5,8,0,0,2,0,{16,17,18,19,20,21,22,23,34},9, {16,16,16,17,18,18,19,19,20,22},10,"修女"},
 
     // 守卫
-    {3,70,6,5,0,0,0,3,{24,25,26,27,28,29,30,31},8,{24,24,24,25,25,26,26,26,26,29},10,"守卫"}
+    {3,70,6,5,0,0,0,3,{24,25,26,27,28,29,30,31,35},9,{24,24,24,25,25,26,26,26,26,29},10,"守卫"}
 };
 
 constexpr IntentDef kIntents[] = {
-    // 普通敌0（0-2）
+    // 山贼 A（0-2）
     {0,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,12,0}},1,"直击"},
     {1,TargetKind::Self,{{EffectVerb::Shield,TargetKind::Self,DamageKind::None,8,0}},1,"戒备"},
     {2,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,6,0}},1,"术击"},
 
-    // 普通敌1（3-5）
-    {3,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,7,0}},1,"侵蚀"},
-    {4,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,14,0}},1,"重击"},
-    {5,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,7,0}},1,"侵蚀"},
+    // 重甲兵 C（3-5）
+    {3,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,7,0}},1,"锤击"},
+    {4,TargetKind::Self,{{EffectVerb::Shield,TargetKind::Self,DamageKind::None,6,0}},1,"举盾"},
+    {5,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,13,0}},1,"重锤"},
 
     // 首领第一阶段（6-8）
     {6,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,18,0}},1,"重击"},
@@ -96,13 +108,36 @@ constexpr IntentDef kIntents[] = {
     // 首领第二阶段（9-11）
     {9,TargetKind::AllEnemies,{{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Phys,12,0}},1,"群袭"},
     {10,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,9,0}},1,"腐蚀"},
-    {11,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,22,0}},1,"处决"}
+    {11,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,22,0}},1,"处决"},
+
+    // 术士（12-13）
+    {12,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,6,0}},1,"暗术"},
+    {13,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,12,0}},1,"咒击"},
+
+    // 术士（虚弱）（14-15）
+    {14,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,4,0}},1,"微弱暗术"},
+    {15,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Magic,5,0}},1,"微弱咒击"},
+
+    // 甲虫（16-17）
+    {16,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,3,0}},1,"啃咬"},
+    {17,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,4,0}},1,"突刺"},
+
+    // 小Boss（18-22）
+    {18,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,8,0}},1,"强击"},
+    {19,TargetKind::Self,{{EffectVerb::Shield,TargetKind::Self,DamageKind::None,8,0}},1,"护身"},
+    {20,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,14,0}},1,"猛击"},
+    {21,TargetKind::AllEnemies,{{EffectVerb::Damage,TargetKind::AllEnemies,DamageKind::Phys,7,0}},1,"震荡"},
+    {22,TargetKind::SingleEnemy,{{EffectVerb::Damage,TargetKind::SingleEnemy,DamageKind::Phys,10,0}},1,"追击"},
 };
 
 constexpr EnemyDef kEnemies[] = {
-    {0,75,{0,1,2},3,0,0,0,"普通敌0"},
-    {1,80,{3,4,5},3,0,0,0,"普通敌1"},
-    {2,180,{6,7,8,9,10,11},3,50,3,3,"首领"}
+    {0,46,{0,1,2},3,0,0,0,"山贼"},
+    {1,50,{3,4,5},3,0,0,0,"重甲兵"},
+    {2,180,{6,7,8,9,10,11},3,50,3,3,"首领"},
+    {3,42,{12,13},2,0,0,0,"术士"},
+    {4,22,{14,15},2,0,0,0,"术士（虚弱）"},
+    {5,16,{16,17},2,0,0,0,"甲虫"},
+    {6,78,{18,19,20,21,22},3,50,3,2,"小Boss"}
 };
 
 constexpr std::uint16_t kCardCount = static_cast<uint16_t>(std::size(kCards));
@@ -314,7 +349,7 @@ const char* ValidateContent(){
             return "Invalid passive relic effect.";
     }
 
-    if(initialCount!=1 || treasureCount!=3)
+    if(initialCount!=1 || treasureCount<kMaxRewardChoices)
         return "Invalid relic obtain counts.";
 
 
@@ -339,7 +374,7 @@ const char* ValidateContent(){
         if(character.name==nullptr || character.name[0]=='\0')
             return "Invalid character name.";
 
-        if(character.poolCount!=8 ||
+        if(character.poolCount<kMaxRewardChoices ||
            character.poolCount>kMaxPoolCards)
             return "Invalid character pool count.";
 
