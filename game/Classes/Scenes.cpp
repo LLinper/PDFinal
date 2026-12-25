@@ -149,9 +149,17 @@ cocos2d::Scene* CreateMainMenu(const char* notice) {
 // K1 的宝箱在 S06。独立用真实按键检查弹窗，不要求首战后立即进入宝箱。
 static bool VerifyTreasurePopup(Scene& scene) {
     auto* icons = Node::create();
-    for (unsigned i=0; i<6; ++i) {
+    for (unsigned i=0; i<core::kRelicCount; ++i)
         if (!art::Icon(*icons,true,i,{0,0},48)) return false;
-        if (i<4 && !art::Icon(*icons,false,i+32,{0,0},48)) return false;
+    for (unsigned i=0; i<core::kCardCount; ++i)
+        if (!art::CardImage(*icons,core::kCards[i],{0,0},{48,48})) return false;
+    for (unsigned i=0; i<4; ++i)
+        if (!art::Hero(*icons,i,{0,0},{48,48})) return false;
+    for (const char* path : {art::kEnemy,"art/EN-iron.png","art/EN-warlock.png","art/EN-horn.png",
+                             "art/EN-jaw.png","art/EN-ridge.png","art/EN-elite.png","art/EN-boss.png"}) {
+        auto* enemy = Sprite::create(path);
+        if (!enemy || enemy->getContentSize().width != 512 || enemy->getContentSize().height != 768)
+            return false;
     }
     core::RewardChoice reward;
     reward.kind = core::RewardKind::Relic;

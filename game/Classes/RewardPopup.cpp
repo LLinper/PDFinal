@@ -215,7 +215,7 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
                        std::uint8_t i, float x, float y) {
     if (reward.kind == core::RewardKind::Card) {
         const auto& card = core::kCards[reward.cards[i]];
-        const bool illustrated = art::Icon(parent,false,card.id,{x-68,y+76},54) != nullptr;
+        const bool illustrated = art::CardImage(parent,card,{x-68,y+76},{54,54}) != nullptr;
         Text(parent, card.name, 24, {x + (illustrated ? 17 : 0), y + 91});
         Text(parent, std::to_string(card.cost) + " 能量", 18, {x + (illustrated ? 17 : 0), y + 56});
         for (std::uint8_t j = 0; j < card.effectCount; ++j) {

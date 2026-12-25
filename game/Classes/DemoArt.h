@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <cocos2d.h>
+#include "core/Content.h"
 
 namespace game::art {
 
@@ -71,6 +72,26 @@ inline cocos2d::Sprite* Icon(cocos2d::Node& parent, bool relic, unsigned id,
     sprite->setScale(side / std::max(w,h));
     parent.addChild(sprite);
     return sprite;
+}
+
+// Original cards share illustrations by primary effect. New cards use their own atlas cells.
+inline cocos2d::Sprite* CardImage(cocos2d::Node& parent, const core::CardDef& card,
+                                  cocos2d::Vec2 center, cocos2d::Size bounds) {
+    if (card.id >= 32) return Icon(parent,false,card.id,center,std::min(bounds.width,bounds.height));
+    const auto& effect = card.effects[0];
+    using core::EffectVerb;
+    const bool strike = effect.verb == EffectVerb::Damage && effect.kind == core::DamageKind::Phys;
+    const bool shield = effect.verb == EffectVerb::Shield;
+    auto* image = Place(parent,strike ? "art/CA-01.png" : shield ? "art/CA-02.png" : "art/CA-09.png",
+                        center,bounds);
+    if (!image) return nullptr;
+    switch (effect.verb) {
+    case EffectVerb::Heal: case EffectVerb::Regen: image->setColor({155,255,191}); break;
+    case EffectVerb::Poison: image->setColor({184,255,109}); break;
+    case EffectVerb::Energy: case EffectVerb::Draw: image->setColor({255,213,128}); break;
+    default: break;
+    }
+    return image;
 }
 
 inline void Panel(cocos2d::Node& parent, cocos2d::Vec2 center, cocos2d::Size size,

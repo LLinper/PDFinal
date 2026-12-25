@@ -107,15 +107,6 @@ TargetKind TargetOf(const core::CardDef& card) {
     return TargetKind::Self; // No explicit target for self or whole-side effects.
 }
 
-const char* Picture(core::CardId id) {
-    switch (id) {
-    case 0: case 3: return "art/CA-01.png";
-    case 1: case 11: return "art/CA-02.png";
-    case 8: case 9: case 10: case 12: case 14: return "art/CA-09.png";
-    default: return nullptr;
-    }
-}
-
 std::string SupportText(const core::SupportPreview& p) {
     std::string text;
     if (p.shield) text += "护盾 +" + to_string(p.shield);
@@ -494,25 +485,7 @@ private:
         }
         art::Place(*node, art::kCardFrame, {0,0}, {118,165});
         art::Panel(*node, {0,14}, {97,62}, {39,27,23,255});
-        if (auto* icon = art::Icon(*node,false,card.id,{0,14},59)) {
-            icon->setName("reward-icon");
-        } else if (auto* image = Picture(card.id)) {
-            auto* sprite = art::Place(*node, image, {0,14}, {95,57});
-            if (sprite && card.id == 9) sprite->setColor({138,255,160});
-            if (sprite && (card.id == 12 || card.id == 11)) sprite->setColor({140,200,255});
-        } else {
-            // Generic etched suit until the individual G2 illustrations arrive.
-            auto* suit = DrawNode::create();
-            const auto color = core::IsAttackCard(card) ? amber : Color4F(0.4f,0.9f,0.85f,1);
-            suit->drawCircle({0,14},21,0,24,false,bronze);
-            Diamond(*suit,{0,14},17,color);
-            Diamond(*suit,{0,14},13,ink);
-            for (float x : {-8.f,0.f,8.f}) {
-                const float length = x == 0 ? 13.f : 6.f;
-                suit->drawSegment({x-2,14-length},{x+2,14+length},1.8f,color);
-            }
-            node->addChild(suit);
-        }
+        art::CardImage(*node,card,{0,14},{95,59});
         Plate(*node, {0,65}, 107, 26, {0.15f,0.09f,0.07f,1});
         auto* gem = DrawNode::create();
         gem->drawSolidCircle({-40,65}, 12, 0, 24, amber);
@@ -916,8 +889,7 @@ private:
         addChild(tile);
         Plate(*tile, {0,0}, 106, 114, ink, amber);
         Write(*tile, Name(e.source), 14, {0,39}, jade);
-        if (auto* path = Picture(e.card)) art::Place(*tile,path,{0,2},{82,48});
-        else if (!art::Icon(*tile,false,e.card,{0,2},48)) Write(*tile, core::IsAttackCard(card) ? "攻击" : "技能", 16, {0,2});
+        art::CardImage(*tile,card,{0,2},{82,48});
         Write(*tile, card.name, 18, {0,-36}, gold);
         tile->setScale(0.6f);
         tile->runAction(Sequence::create(
