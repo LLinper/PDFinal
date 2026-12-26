@@ -43,8 +43,17 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
         return nullptr;
     const auto& self = state.members[me];
     auto* layer = LayerColor::create({17,12,18,238},960,600);
-    art::Backdrop(*layer,art::kMap);
-    art::Panel(*layer,{480,300},{960,600},{19,10,13,145});
+    if (state.stage == Stage::Final) {
+        art::Hall(*layer,state.outcome == core::Outcome::Victory);
+        art::Title(*layer,state.outcome == core::Outcome::Victory ? "团队胜利" : "团队战败",
+                   state.outcome == core::Outcome::Victory);
+        art::Hero(*layer,state.members[0].setup.characterId,{151,226},{220,310});
+        if (auto* guest = art::Hero(*layer,state.members[1].setup.characterId,{809,226},{220,310}))
+            guest->setFlippedX(true);
+    } else {
+        art::Backdrop(*layer,art::kMap);
+        art::Panel(*layer,{480,300},{960,600},{19,10,13,145});
+    }
     if (state.node == 5 || state.node == 2) {
         const char* icon = state.node == 5 ? "art/ICON-fire.png" :
                            state.stage == Stage::Ready ? "art/ICON-open.png" : "art/ICON-chest.png";
@@ -72,7 +81,7 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
            [requestExit](Ref*) { requestExit(); });
     const auto node = state.node;
     if (state.stage == Stage::Final) {
-        Caption(*layer,state.outcome == core::Outcome::Victory ? "团队胜利" : "团队战败",{480,412},40);
+
         Caption(*layer,"累计回合  " + to_string(state.rounds),{480,331},23);
         Caption(*layer,"我的生命  " + to_string(self.setup.hp) + "       队友生命  " +
                 to_string(state.members[1-me].setup.hp),{480,265},21);
@@ -101,6 +110,15 @@ Layer* CreateLanStageHud(const ChapterState& state, core::ActorId me,
             if (chest ? offer.relics[i] >= core::kRelicCount : offer.cards[i] >= core::kCardCount)
                 return nullptr;
             const float x = 230.f+250*i;
+            if (!chest) {
+                auto* item = MenuItem::create([submit,node,i](Ref*) { submit({node,ChapterAction::Choose,i}); });
+                item->setContentSize({204,286});
+                item->setPosition(x,291);
+                item->setName("pick"+to_string(i));
+                DrawRewardDetails(*item,offer,i,102,143);
+                menu->addChild(item);
+                continue;
+            }
             art::Panel(*layer,{x,313},{237,214},{175,125,69,255});
             art::Panel(*layer,{x,313},{233,210},{40,23,24,246});
             DrawRewardDetails(*layer,offer,i,x,305);

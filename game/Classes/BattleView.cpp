@@ -163,6 +163,7 @@ struct Seat {
     float x;
     float width;
     Sprite* sprite = nullptr;
+    DrawNode* shadow = nullptr;
     Color3B tone = Color3B::WHITE;
     Rect Bounds() const { return {x - width/2, 210, width, 345}; }
 };
@@ -208,6 +209,7 @@ public:
             auto* shadow = DrawNode::create();
             shadow->drawSolidCircle({seat.x, 275}, 69, 0, 52, 1, 0.13f, {0,0,0,0.48f});
             addChild(shadow);
+            seat.shadow = shadow;
             const auto& actor = Actor(seat.id);
             const char* image = nullptr;
             Portrait enemy{};
@@ -229,21 +231,15 @@ public:
                     seat.sprite->setPositionY(272 + (enemy.feet-384)*seat.sprite->getScale());
                 }
             }
+            if (actor.hp <= 0 && seat.sprite) { seat.sprite->setVisible(false); shadow->setVisible(false); }
             if (!seat.sprite) {
                 Plate(*this, {seat.x, 404}, 151, 166);
                 Write(*this, Name(seat.id), 24, {seat.x, 404}, IsEnemy(seat.id) ? red : jade);
             }
         }
-        arrow_ = Node::create();
-        for (auto& dart : darts_) {
-            dart = Sprite::create("art/UI-Dart.png");
-            if (!dart) return false;
-            dart->setVisible(false);
-            arrow_->addChild(dart);
-        }
-        aid_ = DrawNode::create();
-        arrow_->addChild(aid_);
-        addChild(arrow_);
+        arrow_ = DrawNode::create();
+        arrow_->setVisible(false);
+        addChild(arrow_); // Keep the hint bar and health values legible above the trail.
         overlay_ = Node::create();
         addChild(overlay_, 20);
         hud_ = Node::create();
@@ -276,6 +272,10 @@ public:
             if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_LEFT)
                 Point({e->getCursorX(), e->getCursorY()}, true);
         };
+        mouse->onMouseUp = [this](EventMouse* e) {
+            if (e->getMouseButton() == EventMouse::MouseButton::BUTTON_LEFT)
+                Release({e->getCursorX(),e->getCursorY()});
+        };
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, this);
         auto* curtain = LayerColor::create({20,10,15,220});
         addChild(curtain,30);
@@ -307,7 +307,17 @@ public:
         Press(Key::KEY_D);
         if (target_ != kFirstEnemy) return false;
         const auto hp = Actor(kFirstEnemy + 1).hp;
-        Point({seats_[3].x, 400}, true);
+        const Vec2 card = Pose(*selected_).center;
+        Point(card,true);
+        Point({480,560},false);
+        if (!arrow_->isVisible()) return false;
+        Release({480,560});
+        if (selected_ || arrow_->isVisible() || World().Save().checksum != checksum) return false;
+        Point(Pose(0).center,true);
+        Point({seats_[3].x,400},false);
+        if (!arrow_->isVisible() || target_ != kFirstEnemy+1) return false;
+        Release({seats_[3].x,400});
+        if (arrow_->isVisible()) return false;
         return Actor(kFirstEnemy + 1).hp < hp && Actor(kFirstEnemy).hp == Actor(kFirstEnemy).maxHp &&
                Actor(kFirstEnemy + 2).hp == Actor(kFirstEnemy + 2).maxHp;
     }
@@ -325,7 +335,7 @@ public:
 
     void SmokeKey(bool attack) {
         // 仅在自动验收中缩短连续跳过回合的播放等待，仍逐条处理事件。
-        if (!attack && time_ > 0.05f) time_ = 0.05f;
+        if (!attack && Player().hp > 0 && time_ > 0.05f) time_ = 0.05f;
         if (!CanAct()) return;
         int goal = Player().handCount;
         if (attack) {
@@ -403,7 +413,7 @@ private:
         const bool enemy = IsEnemy(seat.id);
         const bool aimed = CanAct() && selected_ && target_ == seat.id;
         const float x = seat.x;
-        if (seat.sprite) seat.sprite->setOpacity(a.hp > 0 ? 255 : 65);
+        if (a.hp <= 0 && seat.sprite && !seat.sprite->isVisible()) return;
         if (aimed) {
             auto* mark = DrawNode::create();
             const Color4F line = enemy ? Color4F{1,0.43f,0.23f,1} : Color4F{0.45f,1,0.9f,1};
@@ -550,7 +560,7 @@ private:
         if (!Player().energy) return "能量耗尽，点击右侧结束回合";
         const int i = selected_.value_or(focus_);
         if (i < 0 || i >= Player().handCount)
-            return "点击手牌出牌    /    单体攻击需再点击敌人确认";
+            return "单体牌拖至目标松开    /    也可点选后确认";
         const auto& card = Card(i);
         const std::string name = std::string(card.name) + "    ";
         if (card.cost > Player().energy) return name + "能量不足";
@@ -560,10 +570,10 @@ private:
         // before the card is selected. Passing kNoActor used to hide both the
         // real number and the "below half HP" explanation until after Enter.
         const auto supportTarget = kind == TargetKind::SingleAlly ? (selected_ ? target_ : Me()) : id;
-        const auto support = World().PreviewSupport(Me(), card.id, supportTarget, Me());
+        const auto support = World().PreviewSupport(Me(), card.id, supportTarget, kind == TargetKind::SingleAlly ? supportTarget : Me());
         const bool heals = cardtext::HasEffect(card, core::EffectVerb::Heal);
         const std::string allyAction = kind == TargetKind::SingleAlly && !selected_
-            ? "点击选牌，再点自己或按 Enter" : "点击友方或 Enter 确认";
+            ? "点击选牌，再点自己或按 Enter" : "拖至友方松开或 Enter 确认";
         const auto d = World().PreviewDamage(Me(), card.id, id);
         if (d.valid) {
             const auto prefix = kind == TargetKind::SingleEnemy ?
@@ -573,19 +583,19 @@ private:
             else if (heals && !d.lethal) details += "    生命未低于一半，治疗不生效";
             return name + prefix + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
                 "    掉血 " + to_string(d.hpLost) + details +
-                (selected_ ? "     |     A/D 切换，点击敌人或 Enter 确认" :
+                (selected_ ? "     |     拖至敌人松开 / A/D 切换 / Enter 确认" :
                  kind == TargetKind::SingleEnemy ? "     |     点击选牌" : "     |     点击打出");
         }
         if (support.valid) {
             return name + SupportText(support) +
-                   "    " + (selected_ ? "点击友方或 Enter 确认" :
+                   "    " + (selected_ ? "拖至友方松开或 Enter 确认" :
                              kind == TargetKind::SingleAlly ? "点击选牌，再点自己或按 Enter" : "点击打出");
         }
         if (heals) {
             return name + "目标生命未低于一半，治疗不生效（仍会消耗能量）" +
                    "    " + allyAction;
         }
-        return name + (selected_ ? "    点击友方或 Enter 确认" :
+        return name + (selected_ ? "    拖至友方松开或 Enter 确认" :
                        kind == TargetKind::SingleAlly ? "    点击选牌，再点自己或按 Enter" : "    点击打出");
     }
 
@@ -647,6 +657,7 @@ private:
     }
 
     void OpenPanel(Panel panel) {
+        StopDrag();
         panel_ = panel;
         page_ = 0;
         pileFocus_ = 0;
@@ -770,6 +781,7 @@ private:
     }
 
     void Cancel() {
+        StopDrag();
         if (!selected_ || closing_) return;
         focus_ = *selected_;
         selected_.reset();
@@ -811,6 +823,7 @@ private:
     }
 
     void ToggleLog() {
+        StopDrag();
         log_->setVisible(!log_->isVisible());
     }
 
@@ -839,11 +852,14 @@ private:
             return;
         }
         if (log_->isVisible()) return;
+        if (click) StopDrag();
         if (click && kDraw.containsPoint(p)) { OpenPanel(Panel::Draw); return; }
         if (click && kDiscard.containsPoint(p)) { OpenPanel(Panel::Discard); return; }
         if (click && kLog.containsPoint(p)) { ToggleLog(); return; }
         if (click && kExit.containsPoint(p)) { RequestExit(); return; }
         if (!CanAct()) return;
+        if (dragOrigin_ && selected_ && (arrow_->isVisible() || p.distance(*dragOrigin_) >= 6.f))
+            DrawAim(p);
         if (selected_) {
             for (const auto& seat : seats_) {
                 if (seat.Bounds().containsPoint(p) && ValidTarget(seat.id)) {
@@ -855,6 +871,7 @@ private:
                 }
             }
         }
+        if (dragOrigin_) return;
         int next = -1;
         if (kEnd.containsPoint(p)) next = Player().handCount;
         int front = -1;
@@ -866,7 +883,8 @@ private:
             if (selected_) Cancel();
             else Submit({core::Verb::EndTurn, Me()});
         } else if (click && next >= 0) {
-            Choose(next);
+            if (selected_ != next) Choose(next);
+            if (selected_ == next) dragOrigin_ = p;
         } else if (focus_ != next) {
             focus_ = next;
             message_.clear();
@@ -933,6 +951,7 @@ private:
 
     void Submit(core::Command cmd) {
         if (!CanAct()) return;
+        StopDrag();
         cmd.round = State().round;
         selected_.reset();
         focus_ = -1;
@@ -1062,6 +1081,54 @@ private:
         time_ = 0.30f;
     }
 
+    // Use the actual texture rectangle, including atlas offsets and mirrored enemies.
+    void Fall(const Seat& seat) {
+        auto* body = seat.sprite;
+        if (!body || !body->isVisible()) return;
+        const bool enemy = IsEnemy(seat.id);
+        const float sign = enemy ? 1.f : -1.f;
+        const auto frame = body->getTextureRect();
+        const auto scale = body->getScale();
+        const auto at = body->getPosition();
+        const float w = frame.size.width/7, h = frame.size.height/10;
+        body->stopAllActions();
+        body->setVisible(false);
+        seat.shadow->runAction(Sequence::create(ScaleTo::create(0.38f,0.01f),Hide::create(),nullptr));
+        const auto glow = enemy ? Color3B(255,117,56) : Color3B(137,238,255);
+        for (int row=0; row<10; ++row) for (int col=0; col<7; ++col) {
+            const float x = col-3.f, y = 4.5f-row;
+            auto* piece = Sprite::createWithTexture(body->getTexture(),
+                {frame.origin.x+(body->isFlippedX()?6-col:col)*w,frame.origin.y+row*h,w,h});
+            piece->setFlippedX(body->isFlippedX());
+            piece->setScale(scale);
+            piece->setColor(seat.tone);
+            const Vec2 start = at+Vec2(x*w,y*h)*scale;
+            piece->setPosition(start);
+            addChild(piece);
+            const int seed = (row*17+col*7+seat.id*3)%13;
+            const float duration = 0.43f+0.011f*seed;
+            const Vec2 drift(x*12+sign*(12+seed*2),enemy ? -45.f-seed*3 : 38.f+seed*5);
+            piece->runAction(Sequence::create(DelayTime::create(0.018f*(enemy ? row : 9-row)),
+                TintTo::create(0.07f,glow.r,glow.g,glow.b),
+                Spawn::create(EaseSineOut::create(MoveBy::create(duration,drift)),
+                    RotateBy::create(duration,(seed-6)*17.f),
+                    ScaleTo::create(duration,0.01f),FadeOut::create(duration),nullptr),
+                RemoveSelf::create(),nullptr));
+        }
+        for (int n=0; n<24; ++n) {
+            auto* spark = DrawNode::create();
+            Diamond(*spark,Vec2::ZERO,2.f+n%4,Color4F(Color4B(glow)));
+            spark->setPosition(at+Vec2((n*29)%91-45.f,(n*41)%140-70.f));
+            addChild(spark,3);
+            const auto dir = Vec2::forAngle(n*2.4f);
+            spark->runAction(Sequence::create(Spawn::create(
+                EaseSineOut::create(MoveBy::create(0.68f,dir*(48.f+n*2)+Vec2(0,32))),
+                RotateBy::create(0.68f,175),ScaleTo::create(0.68f,0),nullptr),
+                RemoveSelf::create(),nullptr));
+        }
+        time_ = 0.84f;
+    }
+
     void Animate(const core::Event& e) {
         time_ = 0.32f;
         if (e.type == EventType::CardMoved) { ShowPlay(e); return; }
@@ -1082,13 +1149,17 @@ private:
             return;
         }
         if (e.target >= core::kMaxActors) return;
+        if (e.type == EventType::ActorDowned) {
+            for (const auto& seat : seats_) if (seat.id == e.target) Fall(seat);
+            return;
+        }
         const bool hit = e.type == EventType::Damage;
         std::string floating;
         if (hit) {
             floating = e.hpLost ? "-" + to_string(e.hpLost) : "0";
             time_ = 0.55f;
         } else {
-            if (e.type != EventType::ActorDowned) floating = "+" + to_string(e.amount);
+            floating = "+" + to_string(e.amount);
         }
         message_.clear();
         for (const auto& seat : seats_) {
@@ -1123,48 +1194,88 @@ private:
         }
     }
 
-    void DrawAim(float dt) {
-        for (auto* dart : darts_) dart->setVisible(false);
-        aid_->clear();
-        if (!selected_ || !CanAct() || log_->isVisible() || panel_ != Panel::None) return;
-        pulse_ = std::fmod(pulse_ + dt * 1.35f, 1.f);
-        const auto start = Pose(*selected_).center + Vec2(0,81);
-        for (const auto& seat : seats_) {
-            if (seat.id != target_) continue;
-            const Vec2 tip(seat.x + (seat.x > start.x ? -30.f : 30.f),385);
-            const auto control = Vec2(start.x*0.63f + tip.x*0.37f, 481);
-            auto curve = [&](float t) {
-                const float u=1-t;
-                return start*(u*u)+control*(2*u*t)+tip*(t*t);
-            };
-            // Walk the curve by distance so the feathers never pile up near the apex.
-            const bool attack = IsEnemy(target_);
-            auto place = [&](int index, Vec2 p, Vec2 heading, float size) {
-                if (!attack) {
-                    Diamond(*aid_,p,size*0.37f,{0.03f,0.24f,0.24f,1});
-                    Diamond(*aid_,p,size*0.28f,{0.35f,1.f,0.86f,1});
+    void StopDrag() {
+        dragOrigin_.reset();
+        arrow_->clear();
+        arrow_->setVisible(false);
+    }
+
+    void Release(Vec2 p) {
+        if (!dragOrigin_) return;
+        const bool moved = arrow_->isVisible() || p.distance(*dragOrigin_) >= 6.f;
+        StopDrag();
+        if (!moved || !selected_) return; // A short click still selects the card.
+        if (CanAct() && panel_ == Panel::None && !log_->isVisible()) {
+            for (const auto& seat : seats_) {
+                if (seat.Bounds().containsPoint(p) && ValidTarget(seat.id)) {
+                    target_ = seat.id;
+                    Confirm();
                     return;
                 }
-                auto* dart = darts_[index];
-                dart->setPosition(p);
-                dart->setRotation(-CC_RADIANS_TO_DEGREES(heading.getAngle()));
-                dart->setScale(size/dart->getContentSize().width);
-                dart->setVisible(true);
-            };
-            float next = pulse_*27.f;
-            int index = 0;
-            auto previous = start;
-            for (int i=1; i<=96 && index<static_cast<int>(darts_.size())-1; ++i) {
-                const auto p = curve(i/96.f);
-                next -= p.distance(previous);
-                if (next<=0 && p.distance(tip)>42) {
-                    place(index++,p,p-previous,22.f+i*0.05f);
-                    next += 27.f;
-                }
-                previous = p;
             }
-            place(index,tip,tip-control,52.f+2.f*std::sin(pulse_*6.283185f));
         }
+        Cancel();
+    }
+
+    // Draw each half from its central crease to the curved outer edge.
+    void CrimsonTip(Vec2 tip, Vec2 direction, float length, bool head) {
+        const Vec2 axis = direction.getNormalized();
+        const Vec2 side(-axis.y,axis.x);
+        const Vec2 base = tip-axis*length;
+        const Vec2 notch = base+axis*(length*(head ? 0.18f : 0.10f));
+        const Vec2 ridge = base+axis*(length*0.49f);
+        const Color4F edge{0.115f,0.035f,0.065f,1};
+        const float stroke = head ? 1.6f : 1.1f;
+        for (float sign : {-1.f,1.f}) {
+            const Vec2 corner = base+side*(sign*length*(head ? 0.46f : 0.56f));
+            const Vec2 control = (tip+corner)*0.5f +
+                (axis+side*sign)*(length*(head ? 0.025f : 0.34f));
+            const Color4F face = sign > 0 ? Color4F{0.59f,0.079f,0.16f,1}
+                                          : Color4F{0.73f,0.12f,0.21f,1};
+            arrow_->drawTriangle(ridge,corner,notch,{0.40f,0.052f,0.12f,1});
+            arrow_->drawSegment(corner,notch,stroke,edge);
+            Vec2 prev = tip;
+            for (int i=1; i<=10; ++i) {
+                const float t = i/10.f, u = 1-t;
+                const auto p = tip*(u*u)+control*(2*t*u)+corner*(t*t);
+                arrow_->drawTriangle(ridge,prev,p,face);
+                arrow_->drawSegment(prev,p,stroke,edge);
+                prev = p;
+            }
+            arrow_->drawTriangle(ridge,corner,(corner+tip)*0.5f,
+                                 {0.96f,0.22f,0.31f,0.10f});
+        }
+        arrow_->drawTriangle(ridge+side*(length*0.032f),ridge-side*(length*0.032f),
+                             tip-axis*stroke,{0.87f,0.19f,0.25f,0.62f});
+    }
+
+    void DrawAim(Vec2 tip) {
+        arrow_->clear();
+        arrow_->setVisible(true);
+        const Vec2 start = Pose(*selected_).center + Vec2(0,80);
+        const float distance = tip.distance(start);
+        if (distance < 5.f) return;
+        const float rise = std::min(118.f,std::abs(tip.x-start.x)*0.34f);
+        const Vec2 bend = (start+tip)*0.5f+Vec2(0,rise);
+        const Vec2 first = start*0.78f+bend*0.22f+Vec2(0,rise);
+        const Vec2 last = tip*0.25f+bend*0.75f+Vec2(0,rise*0.34f);
+        const float head = std::min(67.f,distance*0.46f);
+        // Space the feathers from the arrowhead backwards, independent of frame time.
+        Vec2 prev = tip;
+        float next = head*0.92f;
+        for (int i=1; i<=128; ++i) {
+            const float u = i/128.f, t = 1-u;
+            const Vec2 p = start*(u*u*u)+first*(3*u*u*t)+last*(3*u*t*t)+tip*(t*t*t);
+            const float step = prev.distance(p);
+            const float size = 16.f+9.f*t;
+            if (step >= next && p.distance(start)>size) {
+                CrimsonTip(prev+(p-prev)*(next/step),prev-p,size,false);
+                next += size+3.f;
+            }
+            next -= step;
+            prev = p;
+        }
+        CrimsonTip(tip,tip-last,head,true);
     }
 
     void Tick(float dt) {
@@ -1189,7 +1300,7 @@ private:
             return;
         }
         if (dirty) Render();
-        DrawAim(dt);
+        if (dragOrigin_ && (!selected_ || !CanAct())) StopDrag();
     }
 
     void Leave(const char* notice = nullptr) {
@@ -1213,11 +1324,10 @@ private:
         }
         auto* scene = Scene::create();
         scene->setName(session_ ? "联机结算" : "单机结算");
-        art::Backdrop(*scene, art::kResult);
-        Plate(*scene, {480,300}, 398, 300);
         const bool won = State().outcome == core::Outcome::Victory;
-        Write(*scene, scene->getName(), 18, {480,411}, gold);
-        Write(*scene, won ? "胜 利" : "战 败", 44, {480,348}, won ? gold : red);
+        art::Hall(*scene,won);
+        art::Title(*scene,won ? "胜  利" : "战  败",won);
+        art::Hero(*scene,Player().characterId,{155,227},{236,316});
         Write(*scene, Name(Me()) + "    第 " + to_string(State().round) + " 回合    剩余生命 " +
               to_string(Player().hp), 18, {480,280});
         const auto hero = Player().characterId;
@@ -1254,10 +1364,8 @@ private:
     BattleLog* log_ = nullptr;
     std::vector<Seat> seats_;
     Node* hud_ = nullptr;
-    Node* arrow_ = nullptr;
-    DrawNode* aid_ = nullptr;
-    std::array<Sprite*, 32> darts_{};
-    float pulse_ = 0;
+    DrawNode* arrow_ = nullptr;
+    std::optional<Vec2> dragOrigin_;
     Node* overlay_ = nullptr;
     Panel panel_ = Panel::None;
     int page_ = 0;

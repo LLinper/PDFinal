@@ -19,7 +19,7 @@ class ResultPage final : public Scene {
     DrawNode* border_ = nullptr;
 
     void Text(const std::string& text, Vec2 at, float size, Color3B color) {
-        auto* label = Label::createWithTTF(text, "fonts/NotoSansSC-Regular.otf", size);
+        auto* label = Label::createWithTTF(text, art::kDisplayFont, size);
         if (!label) return;
         label->setPosition(at);
         label->setColor(color);
@@ -31,10 +31,10 @@ class ResultPage final : public Scene {
         border_->clear();
         if (menu ? !menu_ : !restart_) return;
         const auto& box = menu ? menuBox_ : restartBox_;
-        for (int i = 0; i < 3; ++i) {
-            const Vec2 d(static_cast<float>(i), static_cast<float>(i));
-            border_->drawRect(box.origin - d, Vec2(box.getMaxX(), box.getMaxY()) + d,
-                              Color4F(Color4B(232,189,93,255)));
+        const Vec2 center(box.getMidX(),box.getMidY());
+        for (float d : {-1.f,1.f}) {
+            auto p = center + Vec2(d*117,0);
+            border_->drawTriangle(p,p+Vec2(d*12,8),p+Vec2(d*12,-8),{1,0.84f,0.4f,1});
         }
     }
 
@@ -59,6 +59,11 @@ class ResultPage final : public Scene {
                 key == Key::KEY_S || key == Key::KEY_D) Select(!menuSelected_);
         };
         auto* mouse = EventListenerMouse::create();
+        mouse->onMouseMove = [this](EventMouse* e) {
+            const Vec2 p(e->getCursorX(),e->getCursorY());
+            if (restartBox_.containsPoint(p)) Select(false);
+            else if (menuBox_.containsPoint(p)) Select(true);
+        };
         mouse->onMouseDown = [this](EventMouse* e) {
             if (e->getMouseButton() != EventMouse::MouseButton::BUTTON_LEFT) return;
             const Vec2 p(e->getCursorX(), e->getCursorY());
@@ -76,23 +81,25 @@ public:
                const std::function<void()>& menu) {
         restart_ = restart;
         menu_ = menu;
-        art::Backdrop(*this, art::kResult);
-        art::Panel(*this, {480,300}, {584,424});
-        const Color3B muted{179,169,154};
         const bool won = run.outcome == core::RunOutcome::Victory;
         const bool lost = run.outcome == core::RunOutcome::Defeat;
-        Text("冒险结算", {480,469}, 19, muted);
-        Text(won ? "胜利" : lost ? "失败" : "冒险尚未结束", {480,409}, 48,
-             won ? art::kFocus : lost ? Color3B(239,135,116) : art::kText);
-        art::Panel(*this, {480,359}, {468,1}, Color4B(180,145,95,150));
-        Text("累计回合", {354,327}, 19, muted);
-        Text("剩余生命", {606,327}, 19, muted);
-        Text(std::to_string(run.stats.roundsPlayed), {354,279}, 36, art::kText);
-        Text(std::to_string(run.hp), {606,279}, 36, art::kText);
+        const Color3B muted{237,204,161};
+        art::Hall(*this,won);
+        art::Title(*this,won ? "胜  利" : lost ? "战  败" : "冒险中",won);
+        art::Hero(*this,run.characterId,{131,233},{222,320});
+        art::Place(*this,won ? "art/PROP-open.png" : "art/PROP-fire.png",{829,225},{215,304});
+        const char* labels[] = {"累计回合","剩余生命","牌组","遗物"};
+        const int values[] = {static_cast<int>(run.stats.roundsPlayed),run.hp,run.deckCount,run.relicCount};
+        for (int i=0;i<4;++i) {
+            const float x = 300.f+120*i;
+            if (i) art::Panel(*this,{x-60,301},{1,54},{189,137,65,185});
+            Text(labels[i],{x,329},18,muted);
+            Text(std::to_string(values[i]),{x,284},36,art::kText);
+        }
         for (bool isMenu : {false, true}) {
             const auto& box = isMenu ? menuBox_ : restartBox_;
             const Vec2 center(box.getMidX(), box.getMidY());
-            art::Panel(*this, center, box.size, Color4B(77,47,22,250));
+            art::Banner(*this,center,box.size.width,box.size.height);
             Text(isMenu ? "回主菜单  R" : "再来一局", center, 21,
                  (isMenu ? menu_ : restart_) ? art::kText : muted);
         }

@@ -47,21 +47,13 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
     const auto origin = director->getVisibleOrigin();
     const auto center = origin + Vec2(size.width / 2, size.height / 2);
 
-    auto* heading = Label::createWithTTF(title, kFont, 46);
-    if (!heading) {
-        return nullptr;
-    }
-    art::Backdrop(*scene,art::kMenu);
-    art::Panel(*scene, center, size, {20,10,8,78});
-    art::Panel(*scene, center+Vec2(0,15), {362,359}, {181,128,63,240});
-    art::Panel(*scene, center+Vec2(0,15), {358,355}, {26,14,18,248});
-    art::Panel(*scene, center+Vec2(0,91), {287,1}, {181,128,63,240});
-    heading->setTextColor(Color4B(art::kFocus));
-    heading->setPosition(center + Vec2(0, 143));
-    scene->addChild(heading);
+    art::Hall(*scene);
+    art::Title(*scene,"牌 组 冒 险");
+    art::Hero(*scene,0,{156,222},{260,330});
+    if (auto* mage = art::Hero(*scene,1,{804,222},{260,330})) mage->setFlippedX(true);
 
     auto* menu = Menu::create();
-    menu->setPosition(center + Vec2(0, -25));
+    menu->setPosition(center + Vec2(0, -54));
     scene->addChild(menu);
     std::vector<MenuItemLabel*> items;
     for (const auto& route : routes) {
@@ -70,18 +62,27 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
             return nullptr;
         }
         auto* item = MenuItemLabel::create(label, [route](Ref*) { Navigate(route); });
+        item->setContentSize({264,54});
+        label->setAnchorPoint({0.5f,0.5f});
+        label->setPosition(132,27);
         item->setColor(kText);
         menu->addChild(item);
         items.push_back(item);
     }
-    menu->alignItemsVerticallyWithPadding(23);
+    menu->alignItemsVerticallyWithPadding(14);
     for (auto* item : items) {
         const auto at = item->getPosition() + menu->getPosition();
-        art::Panel(*scene,at,{260,44},{94,43,33,252});
+        art::Banner(*scene,at,264,54);
     }
     menu->setLocalZOrder(1);
     items.front()->setColor(kFocused);
 
+    auto* mouse = EventListenerMouse::create();
+    mouse->onMouseMove = [items,menu](EventMouse* e) {
+        const Vec2 p = menu->convertToNodeSpace({e->getCursorX(),e->getCursorY()});
+        for (auto* item : items) item->setScale(item->getBoundingBox().containsPoint(p) ? 1.08f : 1.f);
+    };
+    scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse,scene);
     auto* keyboard = EventListenerKeyboard::create();
     keyboard->onKeyPressed = [items, back, index = std::size_t{0}](EventKeyboard::KeyCode key,
                                                                    Event*) mutable {
