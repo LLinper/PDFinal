@@ -9,8 +9,6 @@
 #include <utility>
 
 #include <cocos2d.h>
-#include <ui/UIEditBox/UIEditBox.h>
-#include <ui/UIScale9Sprite.h>
 
 #include "BattleView.h"
 #include "DemoArt.h"
@@ -128,18 +126,49 @@ LobbyResult Connect(bool host, const std::string& address, std::uint16_t port,
     return {std::move(session), error};
 }
 
-ui::EditBox* Field(Node& parent, const char* initial, Vec2 position, const Size& size) {
-    auto* background = LayerColor::create(Color4B(64, 42, 38, 255), size.width, size.height);
-    background->setPosition(position - Vec2(size.width / 2, size.height / 2));
-    parent.addChild(background);
-    auto* field = ui::EditBox::create(size, ui::Scale9Sprite::create());
-    field->setPosition(position);
-    field->setFontSize(21);
-    field->setFontColor(art::kText);
-    field->setInputMode(ui::EditBox::InputMode::SINGLE_LINE);
-    field->setText(initial);
-    parent.addChild(field);
-    return field;
+struct LobbyField {
+    Rect bounds;
+    std::string value;
+    Label* label = nullptr;
+    LayerColor* underline = nullptr;
+
+    void Create(Node& scene, const char* name) {
+        const Vec2 center(bounds.getMidX(),bounds.getMidY());
+        art::Panel(scene,center,bounds.size,{64,42,38,255});
+        underline = LayerColor::create({235,184,94,255},bounds.size.width,2);
+        underline->setPosition(bounds.origin);
+        scene.addChild(underline);
+        label = Text(scene,value,21,center);
+        label->setName(name);
+        Show(false);
+    }
+
+    void Show(bool active) const {
+        label->setString(active ? value+"|" : value);
+        label->setTextColor(Color4B(active ? art::kFocus : art::kText));
+        underline->setVisible(active);
+    }
+};
+
+bool ValidAddress(const std::string& value) {
+    const char* p = value.data();
+    const char* end = p + value.size();
+    for (int i=0; i<4; ++i) {
+        unsigned part = 0;
+        const auto result = std::from_chars(p,end,part);
+        if (result.ec != std::errc{} || part > 255 ||
+            (result.ptr-p > 1 && *p == '0')) return false;
+        p = result.ptr;
+        if (i == 3) return p == end;
+        if (p == end || *p++ != '.') return false;
+    }
+    return false;
+}
+
+bool ParsePort(const std::string& text, std::uint16_t& port) {
+    const auto end = text.data()+text.size();
+    const auto parsed = std::from_chars(text.data(),end,port);
+    return parsed.ec == std::errc{} && parsed.ptr == end && port != 0;
 }
 
 class LobbyScene final : public Scene {
@@ -155,42 +184,101 @@ public:
         Text(*this, "主机 / 战士    客机 / 法师", 21, {480, 429});
         Text(*this, "主机 IPv4", 19, {360, 362});
         Text(*this, "端口", 19, {635, 362});
-        ip_ = Field(*this, "127.0.0.1", {360, 313}, {240, 43});
-        port_ = Field(*this, "37777", {635, 313}, {116, 43});
-        status_ = Text(*this, "", 19, {480, 167});
+        ip_.Create(*this,"host-ip");
+        port_.Create(*this,"host-port");
+        status_ = Text(*this, "点击地址或端口即可编辑", 16, {480, 179});
         auto* menu = Actions(*this);
         Action(*menu, "创建单场房间", {330, 236}, [this](Ref*) { Begin(true); });
         Action(*menu, "加入房间并准备", {630, 236}, [this](Ref*) { Begin(false); });
         Action(*menu, "创建七站冒险房间", {480, 126}, [this](Ref*) { Begin(true,true); });
         Text(*this, "七站冒险 = 7 个节点：5 场战斗 + 宝箱 + 营火", 15, {480, 277});
         Action(*menu, "返回主菜单", {480, 78}, [this](Ref*) { Leave(); });
-        Keyboard(*this, [this](Key key) {
-            if (key == Key::KEY_ESCAPE || key == Key::KEY_G) {
-                Leave();
-            }
-        });
+        Keyboard(*this, [this](Key key) { Press(key); });
+        auto* mouse = EventListenerMouse::create();
+        mouse->onMouseDown = [this](EventMouse* e) {
+            if (e->getMouseButton() != EventMouse::MouseButton::BUTTON_LEFT) return;
+            const Vec2 p(e->getCursorX(),e->getCursorY());
+            Focus(ip_.bounds.containsPoint(p) ? &ip_ : port_.bounds.containsPoint(p) ? &port_ : nullptr);
+        };
+        getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse,this);
         schedule([this](float) { UpdateLobby(); }, 0.05f, "lobby");
         return true;
     }
 
 private:
+    void Focus(LobbyField* next) {
+        if (work_.valid() || *cancelled_ || editing_ == next) return;
+        if (editing_) editing_->Show(false);
+        editing_ = next;
+        if (editing_) {
+            original_ = editing_->value;
+            replace_ = true;
+            editing_->Show(true);
+        }
+        status_->setString(editing_ ? "直接输入替换    Tab 切换    Enter 保存    Esc 取消" : "");
+    }
+
+    void Press(Key key) {
+        if (!editing_) {
+            if (key == Key::KEY_TAB) Focus(&ip_);
+            else if (key == Key::KEY_ESCAPE || key == Key::KEY_G) Leave();
+            return;
+        }
+        auto& value = editing_->value;
+        if (key == Key::KEY_ESCAPE) {
+            value = original_;
+            return Focus(nullptr);
+        }
+        if (key == Key::KEY_ENTER || key == Key::KEY_KP_ENTER || key == Key::KEY_TAB) {
+            std::uint16_t port{};
+            if (editing_ == &port_ && !ParsePort(value,port)) {
+                status_->setString("端口范围为 1 到 65535");
+                return;
+            }
+            if (editing_ == &ip_ && !ValidAddress(value)) {
+                status_->setString("请输入有效的 IPv4 地址");
+                return;
+            }
+            return Focus(key == Key::KEY_TAB ? (editing_ == &ip_ ? &port_ : &ip_) : nullptr);
+        }
+        if (key == Key::KEY_BACKSPACE) {
+            if (!value.empty()) value.pop_back();
+        } else if (key == Key::KEY_DELETE) {
+            value.clear();
+        } else {
+            const bool dot = key == Key::KEY_PERIOD && editing_ == &ip_;
+            if (!dot && (key < Key::KEY_0 || key > Key::KEY_9)) return;
+            if (replace_) value.clear();
+            // Keep one excess digit visible so an invalid port cannot silently become valid.
+            if (value.size() < (editing_ == &ip_ ? 16u : 6u))
+                value += dot ? '.' : static_cast<char>('0'+static_cast<int>(key)-static_cast<int>(Key::KEY_0));
+        }
+        replace_ = false;
+        editing_->Show(true);
+        status_->setString("Backspace 删除    Tab 切换    Enter 保存    Esc 取消");
+    }
+
     void Begin(bool host, bool chapter = false) {
         if (work_.valid() || *cancelled_) {
             return;
         }
-        const std::string portText(port_->getText());
+        Focus(nullptr);
         std::uint16_t port = 0;
-        const auto end = portText.data() + portText.size();
-        const auto parsed = std::from_chars(portText.data(), end, port);
-        if (parsed.ec != std::errc{} || parsed.ptr != end || port == 0) {
-            status_->setString("端口应为 1–65535");
+        if (!ParsePort(port_.value,port)) {
+            Focus(&port_);
+            status_->setString("端口范围为 1 到 65535");
+            return;
+        }
+        if (!host && !ValidAddress(ip_.value)) {
+            Focus(&ip_);
+            status_->setString("请输入有效的 IPv4 地址");
             return;
         }
         status_->setString(host ? "已准备，等待客机加入" : "正在连接主机");
         std::promise<LobbyResult> result;
         work_ = result.get_future();
         try {
-            std::thread([host, chapter, port, address = std::string(ip_->getText()), stopped = cancelled_,
+            std::thread([host, chapter, port, address = ip_.value, stopped = cancelled_,
                          result = std::move(result)]() mutable {
                 try {
                     result.set_value(Connect(host, address, port, *stopped, chapter));
@@ -226,8 +314,11 @@ private:
         OpenMenu();
     }
 
-    ui::EditBox* ip_ = nullptr;
-    ui::EditBox* port_ = nullptr;
+    LobbyField ip_{{240,291.5f,240,43},"127.0.0.1"};
+    LobbyField port_{{577,291.5f,116,43},"37777"};
+    LobbyField* editing_ = nullptr;
+    std::string original_;
+    bool replace_ = false;
     Label* status_ = nullptr;
     std::shared_ptr<std::atomic<bool>> cancelled_ = std::make_shared<std::atomic<bool>>(false);
     std::future<LobbyResult> work_;

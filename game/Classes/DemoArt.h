@@ -8,7 +8,7 @@
 namespace game::art {
 
 inline constexpr auto kMenu = "art/SC-01.png";
-inline constexpr auto kArena = "art/SC-03.png";
+inline constexpr auto kArena = "art/SC-Guard.png";
 inline constexpr auto kMap = "art/SC-Mountain.png";
 inline constexpr auto kResult = "art/SC-06.png";
 inline constexpr auto kWarrior = "art/CH-01.png";

@@ -2,6 +2,7 @@
 #include "Scenes.h"
 
 #include <initializer_list>
+#include <memory>
 #include <vector>
 
 #include <cocos2d.h>
@@ -47,61 +48,215 @@ Scene* BuildPage(const char* title, std::initializer_list<Route> routes, Route b
     const auto origin = director->getVisibleOrigin();
     const auto center = origin + Vec2(size.width / 2, size.height / 2);
 
-    art::Hall(*scene);
-    art::Title(*scene,"牌 组 冒 险");
-    art::Hero(*scene,0,{156,222},{260,330});
-    if (auto* mage = art::Hero(*scene,1,{804,222},{260,330})) mage->setFlippedX(true);
+    // Concept 1: Full-bleed dark horror eclipse cover with live dynamic atmosphere.
+    art::Panel(*scene, center, size, {8, 1, 3, 255});
+    if (!art::Place(*scene, "art/SC-Throne.png", center, size, true)) return nullptr;
 
-    auto* menu = Menu::create();
-    menu->setPosition(center + Vec2(0, -54));
-    scene->addChild(menu);
-    std::vector<MenuItemLabel*> items;
-    for (const auto& route : routes) {
-        auto* label = Label::createWithTTF(route.label, kFont, 28);
-        if (!label) {
-            return nullptr;
+    // 1. Pulsing blood-eclipse crimson corona.
+    if (auto* eclipseGlow = Sprite::create("art/UI-EclipseGlow.png")) {
+        eclipseGlow->setPosition(origin + Vec2(422.f, 492.f));
+        eclipseGlow->setBlendFunc(BlendFunc::ADDITIVE);
+        eclipseGlow->setOpacity(120);
+        scene->addChild(eclipseGlow, 1);
+        eclipseGlow->runAction(RepeatForever::create(Sequence::create(
+            Spawn::create(ScaleTo::create(2.2f, 1.12f), FadeTo::create(2.2f, 205), nullptr),
+            Spawn::create(ScaleTo::create(2.2f, 0.96f), FadeTo::create(2.2f, 105), nullptr),
+            nullptr)));
+    }
+
+    // 2. Creeping crimson-black bottom mist slowly drifting horizontally.
+    if (auto* mist = Sprite::create("art/UI-CoverMist.png")) {
+        mist->setPosition(origin + Vec2(size.width * 0.5f, 126.f));
+        mist->setOpacity(205);
+        scene->addChild(mist, 2);
+        mist->runAction(RepeatForever::create(Sequence::create(
+            Spawn::create(MoveBy::create(6.0f, {44.f, 0.f}), FadeTo::create(6.0f, 235), nullptr),
+            Spawn::create(MoveBy::create(6.0f, {-44.f, 0.f}), FadeTo::create(6.0f, 180), nullptr),
+            nullptr)));
+    }
+
+    // 3. Asymmetrical directional left shadow & breathing gothic horror vignette.
+    if (auto* vignette = art::Place(*scene, "art/UI-CoverVignette.png", center, size, true)) {
+        vignette->setLocalZOrder(3);
+        vignette->setOpacity(228);
+        vignette->runAction(RepeatForever::create(Sequence::create(
+            FadeTo::create(2.8f, 248), FadeTo::create(2.8f, 210), nullptr)));
+    }
+
+    // 4. Rising glowing crimson embers & floating dark ash particles.
+    for (int i = 0; i < 40; ++i) {
+        auto* spark = DrawNode::create();
+        const bool isAsh = (i % 3 == 0);
+        const float r = isAsh ? (1.1f + 0.5f * (i % 3)) : (1.2f + 0.65f * (i % 3));
+        const Color4F col = isAsh ? Color4F{0.72f, 0.60f, 0.56f, 0.48f}
+                                  : Color4F{1.0f, 0.32f + 0.14f * (i % 3), 0.14f, 0.92f};
+        spark->drawSolidCircle(Vec2::ZERO, r, 0, 8, col);
+        const float x = origin.x + 14.f + static_cast<float>((i * 173) % 932);
+        const float y = origin.y + 12.f + static_cast<float>((i * 89) % 440);
+        spark->setPosition(x, y);
+        spark->setOpacity(0);
+        scene->addChild(spark, 4);
+        const Vec2 drift(static_cast<float>((i % 19) - 9) * 2.2f, 130.f + static_cast<float>((i * 29) % 115));
+        const float dur = 3.2f + 0.35f * static_cast<float>(i % 6);
+        spark->runAction(RepeatForever::create(Sequence::create(
+            DelayTime::create(0.14f * static_cast<float>(i % 15)),
+            Spawn::create(MoveBy::create(dur, drift),
+                          Sequence::create(FadeTo::create(dur * 0.3f, isAsh ? 130 : 230),
+                                           FadeOut::create(dur * 0.7f), nullptr),
+                          nullptr),
+            MoveBy::create(0.f, -drift),
+            nullptr)));
+    }
+
+    // 5. Shadowed floating cursed tarot silhouettes drifting behind the upper-left title.
+    struct FloatSpec { Vec2 pos; float rot; float scale; float phase; };
+    const FloatSpec kFloaters[] = {
+        {{112.f, 476.f}, -14.f, 0.52f, 0.0f},
+        {{338.f, 488.f},  19.f, 0.46f, 1.3f},
+    };
+    for (const auto& f : kFloaters) {
+        if (auto* cardBg = Sprite::create("art/UI-FloatCard.png")) {
+            cardBg->setPosition(origin + f.pos);
+            cardBg->setRotation(f.rot);
+            cardBg->setScale(f.scale);
+            cardBg->setOpacity(135);
+            scene->addChild(cardBg, 5);
+            cardBg->runAction(Sequence::create(
+                DelayTime::create(f.phase),
+                RepeatForever::create(Sequence::create(
+                    EaseSineInOut::create(Spawn::create(MoveBy::create(2.8f, {0.f, 7.f}),
+                                                        RotateBy::create(2.8f, 1.8f), nullptr)),
+                    EaseSineInOut::create(Spawn::create(MoveBy::create(2.8f, {0.f, -7.f}),
+                                                        RotateBy::create(2.8f, -1.8f), nullptr)),
+                    nullptr)),
+                nullptr));
         }
-        auto* item = MenuItemLabel::create(label, [route](Ref*) { Navigate(route); });
-        item->setContentSize({264,54});
-        label->setAnchorPoint({0.5f,0.5f});
-        label->setPosition(132,27);
-        item->setColor(kText);
-        menu->addChild(item);
-        items.push_back(item);
     }
-    menu->alignItemsVerticallyWithPadding(14);
-    for (auto* item : items) {
-        const auto at = item->getPosition() + menu->getPosition();
-        art::Banner(*scene,at,264,54);
+
+    // 6. Sharp blade-edged horror title (upper-left, asymmetrical).
+    auto* heading = art::Place(*scene, "art/UI-Title.png", origin + Vec2(246.f, 466.f), {446.f, 152.f});
+    if (!heading) return nullptr;
+    heading->setLocalZOrder(6);
+    const float titleBaseScale = heading->getScale();
+    heading->runAction(RepeatForever::create(Sequence::create(
+        EaseSineInOut::create(ScaleTo::create(2.6f, titleBaseScale * 1.016f)),
+        EaseSineInOut::create(ScaleTo::create(2.6f, titleBaseScale)),
+        nullptr)));
+
+    // 7. Three tilted, staggered cursed tarot card menu buttons (lower-left fan).
+    auto* menu = Menu::create();
+    menu->setPosition(origin);
+    scene->addChild(menu, 10);
+
+    struct CardSpec {
+        const char* texture;
+        Vec2 pos;
+        Size size;
+        float restRot;
+        int restZ;
+    };
+    const CardSpec kCardSpecs[] = {
+        {"art/UI-CardSolo.png", {146.f, 184.f}, {152.f, 204.f},  -8.0f, 20},
+        {"art/UI-CardLan.png",  {288.f, 162.f}, {134.f, 180.f},   4.0f, 15},
+        {"art/UI-CardQuit.png", {408.f, 146.f}, {116.f, 156.f},  13.0f, 10},
+    };
+
+    struct CardEntry {
+        MenuItem* item = nullptr;
+        Sprite* face = nullptr;
+        Sprite* glow = nullptr;
+        Vec2 restPos;
+        float restRot = 0.f;
+        int restZ = 10;
+    };
+
+    std::vector<CardEntry> entries;
+    std::size_t idx = 0;
+    for (const auto& route : routes) {
+        const auto& spec = kCardSpecs[idx < 3 ? idx : 2];
+        auto* item = MenuItem::create([route](Ref*) { Navigate(route); });
+        if (!item) return nullptr;
+        item->setContentSize(spec.size);
+        item->setAnchorPoint({0.5f, 0.5f});
+        item->setPosition(spec.pos);
+        item->setRotation(spec.restRot);
+        const Vec2 cardCenter(spec.size.width * 0.5f, spec.size.height * 0.5f);
+
+        auto* glow = art::Place(*item, "art/UI-CardGlow.png", cardCenter,
+                                {spec.size.width * 1.24f, spec.size.height * 1.18f});
+        if (!glow) return nullptr;
+        glow->setLocalZOrder(-1);
+        glow->setBlendFunc(BlendFunc::ADDITIVE);
+        glow->setOpacity(0);
+
+        auto* face = art::Place(*item, spec.texture, cardCenter, spec.size);
+        if (!face) return nullptr;
+        face->setLocalZOrder(0);
+
+        menu->addChild(item, spec.restZ);
+        entries.push_back({item, face, glow, spec.pos, spec.restRot, spec.restZ});
+        ++idx;
     }
-    menu->setLocalZOrder(1);
-    items.front()->setColor(kFocused);
+
+    // Share one focus between mouse hover and keyboard confirmation, with smooth card lift/straighten.
+    auto focus = std::make_shared<std::size_t>(entries.size());
+    auto select = [entries, focus](std::size_t next) {
+        if (next >= entries.size() || *focus == next) return;
+        *focus = next;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto& e = entries[i];
+            const bool active = (i == next);
+            e.item->stopAllActions();
+            e.glow->stopAllActions();
+            e.item->setLocalZOrder(active ? 30 : e.restZ);
+            const Vec2 targetPos = active ? e.restPos + Vec2(0.f, 20.f) : e.restPos;
+            const float targetRot = active ? 0.f : e.restRot;
+            const float targetScale = active ? 1.08f : 1.0f;
+            e.item->runAction(Spawn::create(
+                EaseExponentialOut::create(MoveTo::create(0.24f, targetPos)),
+                EaseExponentialOut::create(RotateTo::create(0.24f, targetRot)),
+                EaseExponentialOut::create(ScaleTo::create(0.24f, targetScale)),
+                nullptr));
+            e.face->setColor(active ? Color3B(255, 255, 255) : Color3B(200, 190, 190));
+            e.glow->runAction(FadeTo::create(0.22f, active ? 220 : 0));
+        }
+    };
+    select(0);
 
     auto* mouse = EventListenerMouse::create();
-    mouse->onMouseMove = [items,menu](EventMouse* e) {
-        const Vec2 p = menu->convertToNodeSpace({e->getCursorX(),e->getCursorY()});
-        for (auto* item : items) item->setScale(item->getBoundingBox().containsPoint(p) ? 1.08f : 1.f);
+    mouse->onMouseMove = [entries, focus, select](EventMouse* e) {
+        const Vec2 cursor(e->getCursorX(), e->getCursorY());
+        auto hit = [&](std::size_t i) {
+            const Vec2 local = entries[i].item->convertToNodeSpace(cursor);
+            const Size s = entries[i].item->getContentSize();
+            return local.x >= 0.f && local.y >= 0.f && local.x <= s.width && local.y <= s.height;
+        };
+        if (*focus < entries.size() && hit(*focus)) return;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (hit(i)) {
+                select(i);
+                return;
+            }
+        }
     };
-    scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse,scene);
+    scene->getEventDispatcher()->addEventListenerWithSceneGraphPriority(mouse, scene);
     auto* keyboard = EventListenerKeyboard::create();
-    keyboard->onKeyPressed = [items, back, index = std::size_t{0}](EventKeyboard::KeyCode key,
-                                                                   Event*) mutable {
+    keyboard->onKeyPressed = [entries, back, focus, select](EventKeyboard::KeyCode key, Event*) {
         using Key = EventKeyboard::KeyCode;
         switch (key) {
+        case Key::KEY_LEFT_ARROW:
+        case Key::KEY_RIGHT_ARROW:
         case Key::KEY_W:
         case Key::KEY_A:
         case Key::KEY_S:
         case Key::KEY_D: {
-            const bool previous = key == Key::KEY_W || key == Key::KEY_A;
-            items[index]->setColor(kText);
-            const auto offset = previous ? items.size() - 1 : 1;
-            index = (index + offset) % items.size();
-            items[index]->setColor(kFocused);
+            const bool previous = key == Key::KEY_W || key == Key::KEY_A || key == Key::KEY_LEFT_ARROW;
+            select((*focus + (previous ? entries.size() - 1 : 1)) % entries.size());
             break;
         }
         case Key::KEY_ENTER:
         case Key::KEY_F:
-            items[index]->activate();
+            entries[*focus].item->activate();
             break;
         case Key::KEY_ESCAPE:
         case Key::KEY_G:
@@ -140,8 +295,10 @@ cocos2d::Scene* CreateMainMenu(const char* notice) {
     if (scene && notice) {
         auto* message = Label::createWithTTF(notice, kFont, 20);
         if (message) {
-            message->setPosition(Vec2(480, 77));
-            scene->addChild(message);
+            message->setPosition(Vec2(710, 56));
+            message->setTextColor({255, 185, 165, 255});
+            message->enableOutline({24, 4, 8, 255}, 2);
+            scene->addChild(message, 40);
         }
     }
     return scene;
@@ -283,11 +440,31 @@ void VerifySceneRoutes(void* target, bool& completed) {
             press(Key::KEY_ENTER);
             step = Step::Back;
             return;
-        case Step::Back:
+        case Step::Back: {
             if (name != "联机大厅") break;
+            auto* ip = dynamic_cast<Label*>(scene->getChildByName("host-ip"));
+            auto* port = dynamic_cast<Label*>(scene->getChildByName("host-port"));
+            if (!ip || !port) break;
+            press(Key::KEY_TAB);
+            press(Key::KEY_1);
+            press(Key::KEY_PERIOD);
+            if (ip->getString() != "1.|") break;
+            press(Key::KEY_ESCAPE);
+            if (ip->getString() != "127.0.0.1") break;
+            press(Key::KEY_TAB);
+            press(Key::KEY_TAB);
+            press(Key::KEY_0);
+            press(Key::KEY_ENTER);
+            if (port->getString() != "0|") break;
+            press(Key::KEY_BACKSPACE);
+            press(Key::KEY_8);
+            press(Key::KEY_0);
+            press(Key::KEY_ENTER);
+            if (port->getString() != "80") break;
             press(Key::KEY_G);
             step = Step::Menu;
             return;
+        }
         case Step::Done:
             if (name != "牌组冒险") break;
             CCLOG("scene-smoke defeat result and menu OK");
