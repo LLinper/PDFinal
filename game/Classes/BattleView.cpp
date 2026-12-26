@@ -158,6 +158,21 @@ Portrait EnemyArt(const core::EnemyDef& def, int slot) {
     return {art::kEnemy,735};
 }
 
+// The first encounter slot identifies the stage in both chapter modes.
+const char* ArenaFor(unsigned id) {
+    switch (id) {
+    case 2: return "art/SC-Eclipse.png";
+    case 1: case 6: return "art/SC-Forge.png";
+    case 3: case 4: case 5: return "art/SC-Crypt.png";
+    default: return art::kArena;
+    }
+}
+
+constexpr float kGround = 241.f;
+constexpr float kBarY = kGround - 47.f;
+constexpr float kHintY = 162.f;
+constexpr float kPortraitHeight = 222.f;
+
 struct Seat {
     ActorId id;
     float x;
@@ -165,7 +180,7 @@ struct Seat {
     Sprite* sprite = nullptr;
     DrawNode* shadow = nullptr;
     Color3B tone = Color3B::WHITE;
-    Rect Bounds() const { return {x - width/2, 210, width, 345}; }
+    Rect Bounds() const { return {x - width/2, 178, width, 324}; }
 };
 
 class BattleView final : public Scene {
@@ -178,21 +193,26 @@ public:
     bool init() override {
         if (!Scene::init() || !World().IsValid() || State().enemyCount > 3) return false;
         setName("战斗");
-        art::Backdrop(*this, art::kArena);
+        const auto lead = Actor(kFirstEnemy).enemyId;
+        // Keep the eclipse below the toolbar and the arena floor behind the feet.
+        art::Panel(*this,{480,300},{960,600},{15,9,16,255});
+        if (!art::Place(*this,ArenaFor(lead),{480,lead == 0 ? 329.f : 296.f},{960,540},true)) return false;
         art::Panel(*this,{480,300},{960,600},{23,10,17,45});
         auto* shade = LayerGradient::create({22,11,18,0},{14,8,13,255},{0,-1});
-        shade->setContentSize({960,322});
+        shade->setContentSize({960,238});
         addChild(shade);
-        auto* seal = DrawNode::create();
-        for (float r : {142.f,149.f,187.f}) {
-            seal->drawCircle({480,290},r,0,96,false,1,0.23f,{0.92f,0.63f,0.27f,0.26f});
+        if (lead == 0) {
+            auto* seal = DrawNode::create();
+            for (float r : {142.f,149.f,187.f}) {
+                seal->drawCircle({480,kGround},r,0,96,false,1,0.23f,{0.92f,0.63f,0.27f,0.26f});
+            }
+            for (int i=0;i<32;++i) {
+                const float a = i * 0.19634954f;
+                Diamond(*seal,{480+168*std::cos(a),kGround+38*std::sin(a)},i%4 ? 2.f : 5.f,
+                        {0.98f,0.68f,0.33f,0.39f});
+            }
+            addChild(seal);
         }
-        for (int i=0;i<32;++i) {
-            const float a = i * 0.19634954f;
-            Diamond(*seal,{480+168*std::cos(a),290+38*std::sin(a)},i%4 ? 2.f : 5.f,
-                    {0.98f,0.68f,0.33f,0.39f});
-        }
-        addChild(seal);
         art::Panel(*this,{480,582},{960,36},{25,15,21,248});
         art::Panel(*this,{480,564},{960,2},{183,131,65,255});
         // Players and enemies occupy separate, non-contiguous actor ranges.
@@ -207,7 +227,7 @@ public:
         }
         for (auto& seat : seats_) {
             auto* shadow = DrawNode::create();
-            shadow->drawSolidCircle({seat.x, 275}, 69, 0, 52, 1, 0.13f, {0,0,0,0.48f});
+            shadow->drawSolidCircle({seat.x,kGround}, 58, 0, 52, 1, 0.13f, {0,0,0,0.48f});
             addChild(shadow);
             seat.shadow = shadow;
             const auto& actor = Actor(seat.id);
@@ -217,10 +237,10 @@ public:
                 enemy = EnemyArt(core::kEnemies[actor.enemyId], seat.id-kFirstEnemy);
                 image = enemy.path;
             } else {
-                seat.sprite = art::Hero(*this,actor.characterId,{seat.x,390},{seat.width-4,264});
+                seat.sprite = art::Hero(*this,actor.characterId,{seat.x,kGround+97},{seat.width-18,kPortraitHeight});
             }
             if (image && FileUtils::getInstance()->isFileExist(image)) {
-                seat.sprite = art::Place(*this, image, {seat.x, 390}, {seat.width-4, 264});
+                seat.sprite = art::Place(*this, image, {seat.x,kGround+97}, {seat.width-18, kPortraitHeight});
                 if (seat.sprite && IsEnemy(seat.id)) {
                     if (image == art::kEnemy) seat.sprite->setFlippedX(true);
                     if (actor.enemyId == 4) {
@@ -228,13 +248,13 @@ public:
                         seat.tone = Color3B(169,177,190);
                         seat.sprite->setColor(seat.tone);
                     }
-                    seat.sprite->setPositionY(272 + (enemy.feet-384)*seat.sprite->getScale());
+                    seat.sprite->setPositionY(kGround - 2 + (enemy.feet-384)*seat.sprite->getScale());
                 }
             }
             if (actor.hp <= 0 && seat.sprite) { seat.sprite->setVisible(false); shadow->setVisible(false); }
             if (!seat.sprite) {
-                Plate(*this, {seat.x, 404}, 151, 166);
-                Write(*this, Name(seat.id), 24, {seat.x, 404}, IsEnemy(seat.id) ? red : jade);
+                Plate(*this, {seat.x, 340}, 151, 166);
+                Write(*this, Name(seat.id), 24, {seat.x, 340}, IsEnemy(seat.id) ? red : jade);
             }
         }
         arrow_ = DrawNode::create();
@@ -419,35 +439,35 @@ private:
             const Color4F line = enemy ? Color4F{1,0.43f,0.23f,1} : Color4F{0.45f,1,0.9f,1};
             for (float dx : {-1.f, 1.f}) {
                 for (float dy : {-1.f, 1.f}) {
-                    Vec2 corner{x + dx * 87, 393 + dy * 119};
+                    Vec2 corner{x + dx * 76, kGround + 99 + dy * 101};
                     mark->drawSegment(corner, corner - Vec2{23*dx,0}, 2, line);
                     mark->drawSegment(corner, corner - Vec2{0,23*dy}, 2, line);
                 }
             }
-            mark->drawTriangle({x-10,524},{x+10,524},{x,512},line);
+            mark->drawTriangle({x-9,472},{x+9,472},{x,461},line);
             hud_->addChild(mark);
         }
         const auto tone = enemy ? Color4F(0.79f,0.19f,0.14f,1) : Color4F(0.06f,0.56f,0.48f,1);
-        const float bar = seat.width-36;
+        const float bar = seat.width-50;
         const float fill = bar*std::max<int>(0,a.hp)/a.maxHp;
         const auto origin = x-bar/2;
         auto* strip = DrawNode::create();
         hud_->addChild(strip);
-        strip->drawSegment({origin,227},{origin+bar,227},11,ink);
-        strip->drawSegment({origin,227},{origin+bar,227},9,bronze);
-        strip->drawSegment({origin,227},{origin+bar,227},8,{0.18f,0.10f,0.12f,1});
+        strip->drawSegment({origin,kBarY},{origin+bar,kBarY},11,ink);
+        strip->drawSegment({origin,kBarY},{origin+bar,kBarY},9,bronze);
+        strip->drawSegment({origin,kBarY},{origin+bar,kBarY},8,{0.18f,0.10f,0.12f,1});
         if (fill>0) {
-            strip->drawSegment({origin,227},{origin+fill,227},7,tone);
-            strip->drawSegment({origin,231},{origin+fill,231},1,{1,0.88f,0.62f,0.42f});
+            strip->drawSegment({origin,kBarY},{origin+fill,kBarY},7,tone);
+            strip->drawSegment({origin,kBarY+4},{origin+fill,kBarY+4},1,{1,0.88f,0.62f,0.42f});
         }
-        Diamond(*strip,{origin+bar+7,227},6,amber);
-        Diamond(*strip,{origin-5,227},16,amber);
-        Diamond(*strip,{origin-5,227},14,{0.10f,0.19f,0.26f,1});
-        Write(*hud_, to_string(a.shield), 14, {origin-5,227}, jade);
-        auto* hp = Write(*hud_, to_string(a.hp)+" / "+to_string(a.maxHp), 17, {x+4,227});
+        Diamond(*strip,{origin+bar+7,kBarY},6,amber);
+        Diamond(*strip,{origin-5,kBarY},16,amber);
+        Diamond(*strip,{origin-5,kBarY},14,{0.10f,0.19f,0.26f,1});
+        Write(*hud_, to_string(a.shield), 14, {origin-5,kBarY}, jade);
+        auto* hp = Write(*hud_, to_string(a.hp)+" / "+to_string(a.maxHp), 17, {x+4,kBarY});
         hp->enableOutline({26,11,16,255},1);
         const std::string title = (enemy || !session_ ? "" : (seat.id == Me() ? "我方 / " : "队友 / ")) + Name(seat.id);
-        auto* caption = Write(*hud_, title, 17, {x,251}, enemy ? red : ivory);
+        auto* caption = Write(*hud_, title, 17, {x,kBarY+24}, enemy ? red : ivory);
         caption->enableOutline({29,11,12,255},2);
         const float limit = seat.width - 12;
         if (caption->getContentSize().width > limit) caption->setScale(limit/caption->getContentSize().width);
@@ -467,13 +487,13 @@ private:
             if (status.layers > 0) info += "   " + Status(status.id) + to_string(status.layers);
         if (a.hp <= 0) info = "已倒下";
 
-        auto* label = Write(*hud_, info, 15, {x,541}, aimed ? gold : enemy ? red : jade);
+        auto* label = Write(*hud_, info, 15, {x,489}, aimed ? gold : enemy ? red : jade);
         float width = label->getContentSize().width;
         const float maxText = seat.width - 32;
         if (width > maxText) label->setScale(maxText / width);
         const auto badge = enemy ? ink : a.hp <= 0 ? Color4F{0.3f,0.09f,0.08f,1} :
                            a.hasEndedTurn ? ink : Color4F{0.04f,0.23f,0.22f,1};
-        Plate(*hud_, {x,541}, std::min(maxText,width)+26, 29, badge, aimed ? amber : bronze)
+        Plate(*hud_, {x,489}, std::min(maxText,width)+26, 29, badge, aimed ? amber : bronze)
             ->setLocalZOrder(-1);
     }
 
@@ -506,10 +526,10 @@ private:
         const int distance = active ? std::abs(hot-i) : count;
         const float step = std::min(85.f,406.f/std::max(1,count-1));
         const float gap = active && hot != i ? (i > hot ? 17.f : -17.f) : 0;
-        const float lift = distance == 0 ? 20.f : distance == 1 ? 10.f : distance == 2 ? 4.f : 0.f;
-        const float size = distance == 0 ? 0.95f : distance == 1 ? 0.82f :
-                           distance == 2 ? 0.78f : 0.74f;
-        return {{480+offset*step+gap, 83-8*u*u+lift}, size,
+        const float lift = distance == 0 ? 8.f : distance == 1 ? 5.f : distance == 2 ? 3.f : 0.f;
+        const float size = distance == 0 ? 0.82f : distance == 1 ? 0.73f :
+                           distance == 2 ? 0.69f : 0.65f;
+        return {{480+offset*step+gap, 71-6*u*u+lift}, size,
                 distance == 0 ? 0.f : 12*u, active ? 60-distance : 20-int(std::abs(offset)*2)};
     }
 
@@ -525,8 +545,8 @@ private:
         node->setRotation(pose.rotation);
         node->setScale(pose.scale);
         if (focused && lastFocus_ != i) {
-            node->setPositionY(pose.center.y-15);
-            node->setScale(0.81f);
+            node->setPositionY(pose.center.y-4);
+            node->setScale(0.74f);
             node->runAction(EaseSineOut::create(Spawn::create(MoveTo::create(0.11f,pose.center),
                 ScaleTo::create(0.11f,pose.scale),nullptr)));
         }
@@ -630,10 +650,10 @@ private:
         icons->drawTriangle(door+Vec2(11,0),door+Vec2(5,5),door+Vec2(5,-5),amber);
         for (const auto& seat : seats_) DrawSeat(seat);
         if (time_ <= 0 && events_.empty()) {
-            auto* hint = Write(*hud_, Hint(), 15, {480,193}, selected_ ? gold : ivory);
+            auto* hint = Write(*hud_, Hint(), 15, {480,kHintY}, selected_ ? gold : ivory);
             hint->enableOutline({25,12,16,255}, 2);
             if (selected_) {
-                Plate(*hud_, {480,193}, hint->getContentSize().width+24, 23, ink, bronze)
+                Plate(*hud_, {480,kHintY}, hint->getContentSize().width+24, 23, ink, bronze)
                     ->setLocalZOrder(-1);
             }
         }
@@ -1179,12 +1199,12 @@ private:
                 const auto dir = Vec2::forAngle(n*0.5712f);
                 auto* spark = DrawNode::create();
                 spark->drawSegment(dir*6,dir*(n%2 ? 16.f:25.f),1.8f,wound?amber:Color4F(0.5f,1,1,1));
-                spark->setPosition(seat.x,396);
+                spark->setPosition(seat.x,340);
                 addChild(spark,4);
                 spark->runAction(Sequence::create(Spawn::create(MoveBy::create(0.22f,dir*48),
                     FadeOut::create(0.25f),nullptr),RemoveSelf::create(),nullptr));
             }
-            auto* number = Write(*this, floating, 43, {seat.x+31,404}, wound ? red : jade);
+            auto* number = Write(*this, floating, 43, {seat.x+31,352}, wound ? red : jade);
             number->setLocalZOrder(5);
             number->setScale(0.65f);
             number->runAction(EaseBackOut::create(ScaleTo::create(0.19f,1)));
@@ -1252,7 +1272,8 @@ private:
     void DrawAim(Vec2 tip) {
         arrow_->clear();
         arrow_->setVisible(true);
-        const Vec2 start = Pose(*selected_).center + Vec2(0,80);
+        const auto pose = Pose(*selected_);
+        const Vec2 start = pose.center + Vec2(0,80*pose.scale);
         const float distance = tip.distance(start);
         if (distance < 5.f) return;
         const float rise = std::min(118.f,std::abs(tip.x-start.x)*0.34f);
@@ -1327,7 +1348,7 @@ private:
         const bool won = State().outcome == core::Outcome::Victory;
         art::Hall(*scene,won);
         art::Title(*scene,won ? "胜  利" : "战  败",won);
-        art::Hero(*scene,Player().characterId,{155,227},{236,316});
+        art::Hero(*scene,Player().characterId,{155,kBarY},{236,316});
         Write(*scene, Name(Me()) + "    第 " + to_string(State().round) + " 回合    剩余生命 " +
               to_string(Player().hp), 18, {480,280});
         const auto hero = Player().characterId;
@@ -1471,6 +1492,8 @@ bool DriveChapterBattle(cocos2d::Scene* scene, bool attack) {
 }
 
 bool VerifyBattleControls() {
+    for (unsigned id : {0u,1u,2u,3u,4u,5u,6u})
+        if (!Sprite::create(ArenaFor(id))) return false;
     core::BattleConfig config;
     config.playerCount = 2;
     config.enemyCount = 3;
