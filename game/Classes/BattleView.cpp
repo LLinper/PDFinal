@@ -14,6 +14,7 @@
 #include <cocos2d.h>
 
 #include "BattleLog.h"
+#include "CardText.h"
 #include "LanStageHud.h"
 #include "DemoArt.h"
 #include "RelicBar.h"
@@ -38,11 +39,15 @@ const Color4F ink{0.09f, 0.065f, 0.068f, 0.96f};
 const Rect kEnd{818, 86, 130, 41}, kExit{838, 568, 109, 27};
 const Rect kLog{729, 568, 99, 27};
 const Rect kDraw{11,22,140,36}, kDiscard{809,22,140,36};
-const Rect kPrev{246,96,130,36}, kNext{584,96,130,36}, kClose{623,454,110,34};
+const Rect kPrev{110,139,130,36}, kNext{365,139,130,36}, kClose{783,516,110,30};
 const Rect kStay{298,215,166,40}, kQuit{496,215,166,40};
+constexpr int kPilePerPage = 7;
+constexpr float kPileRowY = 436.f;
+constexpr float kPileRowStep = 37.f;
 enum class Panel { None, Draw, Discard, Exit };
 
 struct PileRow {
+    core::CardId id;
     std::string name;
     int cost;
     bool attack;
@@ -57,8 +62,8 @@ std::vector<PileRow> PileRows(const core::ActorState& owner, bool draw) {
     for (int i = 0; i < count; ++i) {
         const auto& card = core::kCards[pile[i]];
         auto row = std::find_if(rows.begin(), rows.end(),
-            [&](const PileRow& r) { return r.name == card.name; });
-        if (row == rows.end()) rows.push_back({card.name, card.cost, core::IsAttackCard(card), 1});
+            [&](const PileRow& r) { return r.id == card.id; });
+        if (row == rows.end()) rows.push_back({card.id, card.name, card.cost, core::IsAttackCard(card), 1});
         else ++row->copies;
     }
     std::sort(rows.begin(), rows.end(), [](const PileRow& a, const PileRow& b) {
@@ -256,7 +261,7 @@ public:
         log_ = BattleLog::create();
         log_->setVisible(false);
         addChild(log_, 10);
-        log_->Append("战斗开始");
+        LogOpening();
         auto* keyboard = EventListenerKeyboard::create();
         keyboard->onKeyPressed = [this](Key key, Event*) { Press(key); };
         getEventDispatcher()->addEventListenerWithSceneGraphPriority(keyboard, this);
@@ -356,6 +361,32 @@ private:
         for (const auto& s : seats_) if (IsEnemy(s.id) && Actor(s.id).hp > 0) return s.id;
         return core::kNoActor;
     }
+
+    // World::Create has already applied the opening shield before the view
+    // exists, so those effects cannot arrive through Queue(). Spell them out
+    // once here; otherwise a relic's +5 is easy to miss in the battle log.
+    void LogOpening() {
+        log_->Append("战斗开始");
+        const auto& p = Player();
+        if (p.characterId < core::kCharacterCount) {
+            const auto& who = core::kCharacters[p.characterId];
+            for (std::uint8_t i = 0; i < p.relicCount; ++i) {
+                const auto id = p.relics[i];
+                if (id >= core::kRelicCount) continue;
+                const auto& relic = core::kRelics[id];
+                if (relic.timing == core::RelicTiming::BattleStart &&
+                    relic.effect.verb == core::EffectVerb::Shield)
+                    log_->Append(std::string(relic.name) + "    开场护盾 +" +
+                                 to_string(relic.effect.amount));
+            }
+            if (who.turnStartShield > 0)
+                log_->Append(std::string(who.name) + "    回合开始护盾 +" +
+                             to_string(who.turnStartShield));
+        }
+        if (p.shield > 0) log_->Append("开场护盾合计 " + to_string(p.shield));
+        for (std::uint8_t i = 0; i < State().actorCount; ++i)
+            logShield_[i] = Actor(static_cast<ActorId>(i)).shield;
+    }
     std::string Name(ActorId id) const {
         if (IsEnemy(id)) {
             std::string name = core::kEnemies[Actor(id).enemyId].name;
@@ -442,8 +473,8 @@ private:
             const auto f = World().CardFaceDamage(Me(), card.id);
             return "伤害 " + to_string(f.base) + (f.bonus ? "(+" + to_string(f.bonus) + ")" : "");
         }
-        const auto text = SupportText(World().PreviewSupport(Me(), card.id, core::kNoActor, Me()));
-        return text.empty() ? "技能" : text;
+        const auto& who = core::kCharacters[Player().characterId];
+        return cardtext::BriefText(card, who);
     }
 
     struct CardPose {
@@ -524,21 +555,38 @@ private:
         const std::string name = std::string(card.name) + "    ";
         if (card.cost > Player().energy) return name + "能量不足";
         const ActorId id = selected_ ? target_ : FirstEnemy();
+        const auto kind = TargetOf(card);
+        // Single-ally cards (such as Heal) default to the local player even
+        // before the card is selected. Passing kNoActor used to hide both the
+        // real number and the "below half HP" explanation until after Enter.
+        const auto supportTarget = kind == TargetKind::SingleAlly ? (selected_ ? target_ : Me()) : id;
+        const auto support = World().PreviewSupport(Me(), card.id, supportTarget, Me());
+        const bool heals = cardtext::HasEffect(card, core::EffectVerb::Heal);
+        const std::string allyAction = kind == TargetKind::SingleAlly && !selected_
+            ? "点击选牌，再点自己或按 Enter" : "点击友方或 Enter 确认";
         const auto d = World().PreviewDamage(Me(), card.id, id);
         if (d.valid) {
-            const auto prefix = TargetOf(card) == TargetKind::SingleEnemy ?
+            const auto prefix = kind == TargetKind::SingleEnemy ?
                 Name(id) + "  " : "全体敌人 / " + Name(id) + " 预览  ";
             std::string details = d.lethal ? "    可击败" : Extra(card);
-            const auto support = World().PreviewSupport(Me(), card.id, id, Me());
             if (support.valid) details += "    " + SupportText(support);
+            else if (heals && !d.lethal) details += "    生命未低于一半，治疗不生效";
             return name + prefix + "伤害 " + to_string(d.total) + "    破盾 " + to_string(d.shieldAbsorbed) +
                 "    掉血 " + to_string(d.hpLost) + details +
                 (selected_ ? "     |     A/D 切换，点击敌人或 Enter 确认" :
-                 TargetOf(card) == TargetKind::SingleEnemy ? "     |     点击选牌" : "     |     点击打出");
+                 kind == TargetKind::SingleEnemy ? "     |     点击选牌" : "     |     点击打出");
         }
-        const auto support = World().PreviewSupport(Me(), card.id, selected_ ? id : core::kNoActor,
-                                                    selected_ ? id : Me());
-        return name + SupportText(support) + (selected_ ? "    点击友方或 Enter 确认" : "    点击打出");
+        if (support.valid) {
+            return name + SupportText(support) +
+                   "    " + (selected_ ? "点击友方或 Enter 确认" :
+                             kind == TargetKind::SingleAlly ? "点击选牌，再点自己或按 Enter" : "点击打出");
+        }
+        if (heals) {
+            return name + "目标生命未低于一半，治疗不生效（仍会消耗能量）" +
+                   "    " + allyAction;
+        }
+        return name + (selected_ ? "    点击友方或 Enter 确认" :
+                       kind == TargetKind::SingleAlly ? "    点击选牌，再点自己或按 Enter" : "    点击打出");
     }
 
     void Render() {
@@ -601,6 +649,27 @@ private:
     void OpenPanel(Panel panel) {
         panel_ = panel;
         page_ = 0;
+        pileFocus_ = 0;
+        RenderPanel();
+    }
+
+    void TurnPage(int delta) {
+        if (panel_ != Panel::Draw && panel_ != Panel::Discard) return;
+        const auto rows = PileRows(Player(), panel_ == Panel::Draw);
+        const int pages = std::max(1, (static_cast<int>(rows.size()) + kPilePerPage - 1) / kPilePerPage);
+        page_ = std::clamp(page_ + delta, 0, pages - 1);
+        pileFocus_ = page_ * kPilePerPage;
+        RenderPanel();
+    }
+
+    void MovePileFocus(int delta) {
+        if (panel_ != Panel::Draw && panel_ != Panel::Discard) return;
+        const auto rows = PileRows(Player(), panel_ == Panel::Draw);
+        const int first = page_ * kPilePerPage;
+        const int last = std::min(static_cast<int>(rows.size()), first + kPilePerPage) - 1;
+        if (first > last) return;
+        if (pileFocus_ < first || pileFocus_ > last) pileFocus_ = first;
+        else pileFocus_ = std::clamp(pileFocus_ + delta, first, last);
         RenderPanel();
     }
 
@@ -619,27 +688,80 @@ private:
         }
         const bool draw = panel_ == Panel::Draw;
         const auto rows = PileRows(Player(), draw);
-        constexpr int perPage = 7;
-        const int pages = std::max(1, (static_cast<int>(rows.size()) + perPage - 1) / perPage);
+        const int pages = std::max(1, (static_cast<int>(rows.size()) + kPilePerPage - 1) / kPilePerPage);
         page_ = std::clamp(page_, 0, pages - 1);
-        Plate(layer, {480,300}, 548, 466, ink, amber);
-        Write(layer, draw ? "我的抽牌堆" : "我的弃牌堆", 24, {335,477}, gold);
+        Plate(layer, {480,300}, 864, 500, ink, amber);
+        Write(layer, draw ? "我的抽牌堆" : "我的弃牌堆", 24, {303,517}, gold);
         Button(layer, kClose, "关闭  Esc", false, true);
-        Write(layer, "按费用与类型排列    /    仅显示构成", 16, {480,434}, jade);
-        if (rows.empty()) Write(layer, "暂无卡牌", 21, {480,300});
-        for (int i = 0; i < perPage; ++i) {
-            const int index = page_ * perPage + i;
-            if (index >= static_cast<int>(rows.size())) break;
+        Write(layer, "W / S 或点击选牌    A / D 翻页    同名牌合并", 14, {307,477}, jade);
+        const int first = page_ * kPilePerPage;
+        const int visible = std::min(kPilePerPage, std::max(0, static_cast<int>(rows.size()) - first));
+        if (visible <= 0) {
+            pileFocus_ = -1;
+            Write(layer, "暂无卡牌", 21, {308,300});
+        }
+        if (pileFocus_ < first || pileFocus_ >= first + visible) pileFocus_ = visible > 0 ? first : -1;
+        for (int i = 0; i < visible; ++i) {
+            const int index = first + i;
             const auto& row = rows[index];
-            const float y = 392.f - 37.f * i;
-            if (i % 2 == 0) art::Panel(layer, {480,y}, {472,34}, {65,48,39,230});
-            Write(layer, to_string(row.cost) + " 费", 16, {292,y}, gold);
-            Write(layer, row.attack ? "攻击" : "技能", 16, {383,y}, row.attack ? red : jade);
-            Write(layer, row.name + " x " + to_string(row.copies), 18, {568,y});
+            const float y = kPileRowY - kPileRowStep * i;
+            const bool focused = index == pileFocus_;
+            const GLubyte backgroundAlpha = static_cast<GLubyte>(index % 2 == 0 ? 230 : 150);
+            art::Panel(layer, {308,y}, {482,34},
+                       focused ? Color4B{110,65,39,245} : Color4B{65,48,39,backgroundAlpha});
+            Write(layer, to_string(row.cost) + " 费", 16, {130,y}, focused ? gold : ivory);
+            Write(layer, row.attack ? "攻击" : "技能", 16, {211,y}, row.attack ? red : jade);
+            Write(layer, row.name + " x " + to_string(row.copies), 18, {366,y}, focused ? gold : ivory);
         }
         Button(layer, kPrev, "上一页  A", false, page_ > 0);
         Button(layer, kNext, "下一页  D", false, page_ + 1 < pages);
-        Write(layer, to_string(page_ + 1) + " / " + to_string(pages), 16, {480,114});
+        Write(layer, to_string(page_ + 1) + " / " + to_string(pages), 16, {308,139});
+
+        Plate(layer, {722,302}, 322, 408, Color4F{0.12f,0.08f,0.09f,0.98f}, bronze);
+        if (pileFocus_ >= 0 && pileFocus_ < static_cast<int>(rows.size())) {
+            const auto& row = rows[pileFocus_];
+            const auto& card = core::kCards[row.id];
+            art::CardImage(layer, card, {612,452}, {62,62});
+            Write(layer, card.name, 22, {755,461}, gold);
+            Write(layer, to_string(card.cost) + " 费 / " + (row.attack ? "攻击" : "技能"), 15,
+                  {755,430}, row.attack ? red : jade);
+            auto* body = Label::createWithTTF(cardtext::CardDetail(card), kDisplay, 14);
+            if (body) {
+                body->setAnchorPoint({0,1});
+                body->setPosition({582,401});
+                body->setWidth(280);
+                body->setAlignment(TextHAlignment::LEFT);
+                body->setTextColor(Color4B(ivory));
+                layer.addChild(body);
+            }
+            std::string note;
+            if (cardtext::HasEffect(card, core::EffectVerb::Heal)) {
+                const auto& who = core::kCharacters[Player().characterId];
+                int amount = 0;
+                for (std::uint8_t k = 0; k < card.effectCount; ++k)
+                    if (card.effects[k].verb == core::EffectVerb::Heal)
+                        amount += card.effects[k].amount + who.healBonus;
+                if (Player().hp * 2 >= Player().maxHp)
+                    note = row.attack ? "当前生命未低于一半\n治疗部分不生效（仍可造成伤害）"
+                                      : "当前生命未低于一半\n治疗不生效（打出仍消耗能量）";
+                else
+                    note = "当前可回复 " +
+                           to_string(std::min(amount, static_cast<int>(Player().maxHp - Player().hp))) +
+                           " 点生命";
+            } else if (Player().energy < card.cost) {
+                note = "当前能量不足，暂时无法打出";
+            }
+            if (!note.empty()) {
+                auto* warning = Label::createWithTTF(note, kDisplay, 15);
+                if (warning) {
+                    warning->setPosition({722,185});
+                    warning->setTextColor(Color4B(gold));
+                    warning->setAlignment(TextHAlignment::CENTER);
+                    layer.addChild(warning);
+                }
+            }
+        }
+        Write(layer, "牌堆只读 / 不显示抽牌顶序", 13, {722,124}, jade);
     }
 
     void RequestExit() {
@@ -700,8 +822,20 @@ private:
                 if (kQuit.containsPoint(p)) Leave("已退出房间");
                 else if (kStay.containsPoint(p)) OpenPanel(Panel::None);
             } else if (kClose.containsPoint(p)) OpenPanel(Panel::None);
-            else if (kPrev.containsPoint(p)) { --page_; RenderPanel(); }
-            else if (kNext.containsPoint(p)) { ++page_; RenderPanel(); }
+            else if (kPrev.containsPoint(p)) TurnPage(-1);
+            else if (kNext.containsPoint(p)) TurnPage(1);
+            else {
+                const auto rows = PileRows(Player(), panel_ == Panel::Draw);
+                const int first = page_ * kPilePerPage;
+                for (int i = 0; i < kPilePerPage && first + i < static_cast<int>(rows.size()); ++i) {
+                    const Rect rowHit{67, kPileRowY - kPileRowStep * i - 17, 482, 34};
+                    if (rowHit.containsPoint(p)) {
+                        pileFocus_ = first + i;
+                        RenderPanel();
+                        break;
+                    }
+                }
+            }
             return;
         }
         if (log_->isVisible()) return;
@@ -754,8 +888,10 @@ private:
         }
         if (panel_ != Panel::None) {
             if (key == Key::KEY_ESCAPE || key == Key::KEY_G) OpenPanel(Panel::None);
-            else if (key == Key::KEY_A || key == Key::KEY_LEFT_ARROW) { --page_; RenderPanel(); }
-            else if (key == Key::KEY_D || key == Key::KEY_RIGHT_ARROW) { ++page_; RenderPanel(); }
+            else if (key == Key::KEY_A || key == Key::KEY_LEFT_ARROW) TurnPage(-1);
+            else if (key == Key::KEY_D || key == Key::KEY_RIGHT_ARROW) TurnPage(1);
+            else if (key == Key::KEY_W || key == Key::KEY_UP_ARROW) MovePileFocus(-1);
+            else if (key == Key::KEY_S || key == Key::KEY_DOWN_ARROW) MovePileFocus(1);
             return;
         }
         if (key == Key::KEY_L) { ToggleLog(); return; }
@@ -882,9 +1018,23 @@ private:
                 log_->Append("队友抽牌 " + to_string(i - first + 1) + " 张");
                 continue;
             }
+            if (e.target < State().actorCount) {
+                if (e.type == EventType::ShieldCleared) {
+                    logShield_[e.target] = 0;
+                } else if (e.type == EventType::ShieldChanged) {
+                    const int next = static_cast<int>(logShield_[e.target]) + e.amount;
+                    logShield_[e.target] = static_cast<std::int16_t>(
+                        std::min(std::max(0, next), static_cast<int>(core::kMaxShield)));
+                } else if (e.type == EventType::Damage) {
+                    logShield_[e.target] = static_cast<std::int16_t>(
+                        std::max(0, static_cast<int>(logShield_[e.target]) - e.shieldAbsorbed));
+                }
+            }
             auto line = EffectMessage(e);
             if (e.type == EventType::Damage && e.source != e.target)
                 line = Name(e.source) + " > " + line;
+            if (e.type == EventType::Damage && e.target < State().actorCount)
+                line += "    余盾 " + to_string(logShield_[e.target]);
             if (!line.empty()) log_->Append(std::move(line));
 
             if (e.type == EventType::Damage || e.type == EventType::Heal ||
@@ -1111,12 +1261,14 @@ private:
     Node* overlay_ = nullptr;
     Panel panel_ = Panel::None;
     int page_ = 0;
+    int pileFocus_ = -1;
     int lastFocus_ = -1;
     int focus_ = -1;
     std::optional<int> selected_;
     ActorId target_ = core::kNoActor;
     std::deque<core::Event> events_;
     std::string message_;
+    std::array<std::int16_t, core::kMaxActors> logShield_{};
     float time_ = 0;
     bool closing_ = false;
 };
@@ -1173,7 +1325,13 @@ bool VerifyPreviewHints() {
     const std::string heal = hint(makeWorld(2, 34, 34), false);
     if (!has(heal, "伤害 ") || !has(heal, "回复 5")) return false;
     const std::string half = hint(makeWorld(2, 34, 35), false);
-    if (!has(half, "伤害 ") || has(half, "回复")) return false;
+    if (!has(half, "伤害 ") || has(half, "回复") || !has(half, "治疗不生效")) return false;
+    // 治愈是 SingleAlly。选中前也要提示“半血以下”门槛和真正的回复数，
+    // 否则一张不能生效的牌只显示名字，玩家会误以为打了没反应。
+    const std::string fullHeal = hint(makeWorld(2, 16, 70), false);
+    if (!has(fullHeal, "治疗不生效") || has(fullHeal, "回复")) return false;
+    const std::string lowHeal = hint(makeWorld(2, 16, 34), false);
+    if (!has(lowHeal, "回复 8")) return false;
 
     core::World low = makeWorld(2, 34, 34);
     core::Snapshot snapshot = low.Save();
@@ -1182,7 +1340,7 @@ bool VerifyPreviewHints() {
     core::World lethalWorld;
     if (!lethalWorld.Load(snapshot)) return false;
     const std::string lethal = hint(std::move(lethalWorld), false);
-    if (!has(lethal, "可击败") || has(lethal, "回复")) return false;
+    if (!has(lethal, "可击败") || has(lethal, "回复") || has(lethal, "治疗不生效")) return false;
 
     core::World unpowered = makeWorld(0, 32, 0);
     snapshot = unpowered.Save();

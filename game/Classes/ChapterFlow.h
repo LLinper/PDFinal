@@ -18,4 +18,7 @@ struct ChapterMapInfo final : cocos2d::Ref {
 // 选角页选完调本函数进地图；地图 -> 战斗 -> 回写 -> 三选一 -> 下一节点 全在这里串。
 cocos2d::Scene* CreateChapter(std::uint8_t characterId, std::uint32_t seed);
 
+// Smoke-only check for the campfire transition scene (art/animation wiring).
+bool VerifyCampfireScene();
+
 }  // namespace game

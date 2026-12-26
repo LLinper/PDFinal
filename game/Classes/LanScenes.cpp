@@ -159,9 +159,10 @@ public:
         port_ = Field(*this, "37777", {635, 313}, {116, 43});
         status_ = Text(*this, "", 19, {480, 167});
         auto* menu = Actions(*this);
-        Action(*menu, "建房并准备", {330, 236}, [this](Ref*) { Begin(true); });
-        Action(*menu, "加入并准备", {630, 236}, [this](Ref*) { Begin(false); });
-        Action(*menu, "创建七节点冒险房间", {480, 126}, [this](Ref*) { Begin(true,true); });
+        Action(*menu, "创建单场房间", {330, 236}, [this](Ref*) { Begin(true); });
+        Action(*menu, "加入房间并准备", {630, 236}, [this](Ref*) { Begin(false); });
+        Action(*menu, "创建七站冒险房间", {480, 126}, [this](Ref*) { Begin(true,true); });
+        Text(*this, "七站冒险 = 7 个节点：5 场战斗 + 宝箱 + 营火", 15, {480, 277});
         Action(*menu, "返回主菜单", {480, 78}, [this](Ref*) { Leave(); });
         Keyboard(*this, [this](Key key) {
             if (key == Key::KEY_ESCAPE || key == Key::KEY_G) {

@@ -276,7 +276,7 @@ void VerifySceneRoutes(void* target, bool& completed) {
             return;
         case Step::Lobby:
             if (name != "牌组冒险" || !VerifyBattleControls() || !VerifyLanLoadout() ||
-                !VerifyTreasurePopup(*scene) || !VerifyLanStageHud()) break;
+                !VerifyTreasurePopup(*scene) || !VerifyCampfireScene() || !VerifyLanStageHud()) break;
             CCLOG("scene-smoke initial relics, treasure popup and LAN HUD OK");
             press(Key::KEY_S);
             press(Key::KEY_ENTER);

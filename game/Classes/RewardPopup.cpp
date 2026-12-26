@@ -1,4 +1,5 @@
 #include "RewardPopup.h"
+#include "CardText.h"
 #include "DemoArt.h"
 
 #include <array>
@@ -14,36 +15,6 @@ namespace {
 using namespace cocos2d;
 using Key = EventKeyboard::KeyCode;
 constexpr auto kFont = art::kDisplayFont;
-
-const char* TargetText(core::TargetKind target) {
-    switch (target) {
-    case core::TargetKind::Self: return "自身";
-    case core::TargetKind::SingleEnemy: return "单个敌人";
-    case core::TargetKind::AllEnemies: return "全体敌人";
-    case core::TargetKind::SingleAlly: return "单个友方";
-    case core::TargetKind::AllAllies: return "全体友方";
-    }
-    return "";
-}
-
-std::string EffectText(const core::EffectDef& effect) {
-    const std::string target = TargetText(effect.target);
-    const auto amount = std::to_string(effect.amount);
-    const auto basis = effect.kind == core::DamageKind::Magic ? "施放者魔法攻击力的" : "施放者物理攻击力的";
-    const auto value = effect.pct ? basis + std::to_string(effect.pct) + "%" : amount + " 点";
-    switch (effect.verb) {
-    case core::EffectVerb::Damage: return target + " / 基础伤害\n" + value;
-    case core::EffectVerb::Shield: return target + " / 获得护盾\n" + value;
-    case core::EffectVerb::Heal: return target + " / 低于半血时\n基础回复 " + value + "生命";
-    case core::EffectVerb::Draw: return target + " 抽 " + amount + " 张牌";
-    case core::EffectVerb::Energy: return target + " 获得 " + value + "能量";
-    case core::EffectVerb::Poison: return target + " 中毒 " + amount + " 层";
-    case core::EffectVerb::Vulnerable: return target + " 脆弱 " + amount + " 层";
-    case core::EffectVerb::Regen: return target + " 再生 " + amount + " 层";
-    case core::EffectVerb::DamageBonus: return target + " 伤害 +" + amount;
-    }
-    return {};
-}
 
 const char* TimingText(core::RelicTiming timing) {
     switch (timing) {
@@ -219,7 +190,7 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
         Text(parent, card.name, 24, {x + (illustrated ? 17 : 0), y + 91});
         Text(parent, std::to_string(card.cost) + " 能量", 18, {x + (illustrated ? 17 : 0), y + 56});
         for (std::uint8_t j = 0; j < card.effectCount; ++j) {
-            Text(parent, EffectText(card.effects[j]), 15, {x, y + 15 - j * 44.0f});
+            Text(parent, cardtext::EffectText(card.effects[j]), 15, {x, y + 15 - j * 44.0f});
         }
         if (card.lifestealPct > 0) {
             Text(parent, "自身回复实际扣血量的" + std::to_string(card.lifestealPct) + "%", 15,
@@ -230,7 +201,7 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
         art::Icon(parent,true,relic.id,{x,y+67},77);
         Text(parent, relic.name, 24, {x, y + 10});
         Text(parent, TimingText(relic.timing), 17, {x, y - 22});
-        Text(parent, EffectText(relic.effect), 15, {x, y - 62});
+        Text(parent, cardtext::EffectText(relic.effect), 15, {x, y - 62});
     }
 }
 
