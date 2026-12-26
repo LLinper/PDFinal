@@ -137,6 +137,7 @@ void Test_Adventure_K2bRewards();
 void Test_Enemy_K2Cycles();
 void Test_Enemy_K2MiniBossPhase();
 void Test_Enemy_K2SameTypeGroup();
+void Test_Enemy_ThreeBeetlesVsShield();
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::strncmp(argv[1], "--lan-", 6) == 0) {
@@ -201,6 +202,7 @@ int main(int argc, char** argv) {
         {"enemy:intent-next", Test_Enemy_IntentNextRound},
         {"enemy:intent-wraps", Test_Enemy_IntentWraps},
         {"enemy:phase-two", Test_Enemy_PhaseTwo},
+        {"enemy:three-beetles-shield", Test_Enemy_ThreeBeetlesVsShield},
         {"enemy:skips-dead", Test_Enemy_SkipsDeadPlayer},
         {"enemy:random-target-deterministic", Test_Enemy_RandomTargetDeterministic},
         {"enemy:random-target-hits-both", Test_Enemy_RandomTargetHitsBoth},

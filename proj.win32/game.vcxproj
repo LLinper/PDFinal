@@ -71,6 +71,7 @@
     <ClInclude Include="..\game\Classes\BattleLog.h" />
     <ClInclude Include="..\game\Classes\LanStageHud.h" />
     <ClInclude Include="..\game\Classes\BattleView.h" />
+    <ClInclude Include="..\game\Classes\CardText.h" />
     <ClInclude Include="..\game\Classes\ChapterFlow.h" />
     <ClInclude Include="..\game\Classes\CharacterSelectScene.h" />
     <ClInclude Include="..\game\Classes\DemoArt.h" />

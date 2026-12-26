@@ -19,7 +19,7 @@ $LASTEXITCODE
 当前完整口径（Debug、Release 相同）：
 
 ```text
-Tests: 132 run, 0 placeholders, 20180 checks, 0 failed checks
+Tests: 133 run, 0 placeholders, 20204 checks, 0 failed checks
 ```
 
 正常退出码为 0；失败时 runner 逐条打印 `FAIL 文件:行号 表达式`，退出码等于失败断言数。`0 placeholders` 是硬要求：某个用例没有执行任何 `CHECK` 时也会单独打印 `PLACEHOLDER 名字`。
@@ -42,7 +42,7 @@ runner 只依赖标准库：`CHECK(condition)` 记录表达式、文件、行号
 
 每个用例自行构造 `BattleConfig` 或 `Adventure::Create`，不依赖前一个用例的残留状态；只在开局摆状态，中途通过 `World::Step`、`Adventure` 的公开接口推进。
 
-当前套件包含 DoD 第 6 / 7 / 9 条的三条补充用例：`Test_Turn_SoloVsDuoRules`（同剧本 1 人 / 2 人规则字段对照）、`Test_Turn_RoundStartClearsShield`（首轮保留开场盾、第 2 轮清盾且战斗开始遗物不重发）、`Test_Effect_DrawCard`（「磨刀」Step 级抽 2 张并核事件，与 `PreviewSupport.draw` 对上）。它们只加测试，不改 `core/`、`net/` 或工程文件。
+当前套件包含 DoD 第 6 / 7 / 9 条的补充用例：`Test_Turn_SoloVsDuoRules`（同剧本 1 人 / 2 人规则字段对照）、`Test_Turn_RoundStartClearsShield`（首轮保留开场盾、第 2 轮清盾且战斗开始遗物不重发）、`Test_Effect_DrawCard`（「磨刀」Step 级抽 2 张并核事件，与 `PreviewSupport.draw` 对上）以及 `Test_Enemy_ThreeBeetlesVsShield`（三只甲虫各 4 点：9 盾应破盾 1 后掉血 3，14 盾才完全吸收）。后者是对 v0.2-beta 手动测试反馈的回归，不改 `core/`、`net/` 数值或工程接口。
 
 ## 本机 LAN 冒烟
 

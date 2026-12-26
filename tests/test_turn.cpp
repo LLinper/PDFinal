@@ -656,3 +656,47 @@ void Test_Enemy_K2SameTypeGroup() {
     CHECK(world.State().actors[kEnemyActorBase + 1].intent == 16);
     CHECK(world.State().actors[kEnemyActorBase + 2].intent == 16);
 }
+
+// Regression for the v0.2-beta manual report: three beetles each hit for 4.
+// A mage with shield 9 must lose 3 HP (4+4 absorbed, then 1 shield + 3 HP).
+// With 14 shield (e.g. Iron Oath's +5 plus Shield +9) all 12 is absorbed.
+void Test_Enemy_ThreeBeetlesVsShield() {
+    BattleConfig cfg = MakeConfig(1, 5, 1 /*法师*/);
+    cfg.enemyCount = 3;
+    cfg.enemyIds[1] = cfg.enemyIds[2] = 5;
+    const int shields[] = {9, 14};
+    for (int shield : shields) {
+        World base = World::Create(cfg, 127);
+        CHECK(base.IsValid());
+        CHECK(base.Step(EndTurn(0)).code == StepCode::Ok);
+        CHECK(base.State().actors[0].hp == 61);  // first beetle volley: 3 each
+
+        // The next volley is 4 from each beetle. Put the mage back to full HP
+        // and give only the shield under test, keeping the turn/script state.
+        Snapshot snapshot = base.Save();
+        snapshot.state.actors[0].hp = 70;
+        snapshot.state.actors[0].shield = static_cast<std::int16_t>(shield);
+        for (int i = 0; i < 3; ++i)
+            CHECK(snapshot.state.actors[kEnemyActorBase + i].intent == 17);
+        snapshot.checksum = SnapshotChecksum(snapshot.state);
+        World world;
+        CHECK(world.Load(snapshot));
+
+        const StepResult result = world.Step(EndTurn(0));
+        CHECK(result.code == StepCode::Ok);
+        int hits = 0, absorbed = 0, lost = 0;
+        for (std::uint16_t i = 0; i < result.eventCount; ++i) {
+            const Event& event = result.events[i];
+            if (event.type != EventType::Damage || event.target != 0) continue;
+            ++hits;
+            absorbed += event.shieldAbsorbed;
+            lost += event.hpLost;
+        }
+        const int expectedAbsorbed = shield < 12 ? shield : 12;
+        const int expectedLost = shield < 12 ? 12 - shield : 0;
+        CHECK(hits == 3);
+        CHECK(absorbed == expectedAbsorbed);
+        CHECK(lost == expectedLost);
+        CHECK(world.State().actors[0].hp == 70 - expectedLost);
+    }
+}
