@@ -45,6 +45,7 @@ public:
         if (!Node::init()) return false;
         setName("章节奖励");
         count_ = reward.count;
+        halfHeight_ = reward.kind == core::RewardKind::Card ? 143.f : 121.f;
         const auto size = Director::getInstance()->getVisibleSize();
         const auto origin = Director::getInstance()->getVisibleOrigin();
         const auto center = origin + Vec2{size.width / 2, size.height / 2};
@@ -62,20 +63,19 @@ public:
                             : "点击确认    /    A、D 移动    /    Enter 确认",
              17, center + Vec2{0, -166});
         for (std::uint8_t i = 0; i < count_; ++i) {
-            const float x = center.x + (i - (count_ - 1) / 2.0f) * 220;
-            bounds_[i] = {x - 102, center.y - 103, 204, 238};
-            art::Panel(*this,{x,center.y+16},{208,242},{175,125,69,255});
-            cards_[i] = LayerColor::create({39, 24, 26, 255}, 204, 238);
-            cards_[i]->setPosition(bounds_[i].origin);
-            addChild(cards_[i]);
-            DrawRewardDetails(*this,reward,i,x,center.y);
+            const float x = center.x + (i - (count_ - 1) / 2.0f) * 247;
+            auto* card = cards_[i] = Node::create();
+            card->setPosition(x,center.y);
+            addChild(card);
+            if (reward.kind == core::RewardKind::Relic) {
+                art::Panel(*card,{0,0},{208,242},{175,125,69,255});
+                art::Panel(*card,{0,0},{204,238},{39,24,26,255});
+            }
+            DrawRewardDetails(*card,reward,i,0,0);
         }
         if (canSkip) {
-            skipBounds_ = {center.x - 82, center.y - 244, 164, 40};
-            auto* button = LayerColor::create({70, 43, 35, 255},
-                                              skipBounds_.size.width, skipBounds_.size.height);
-            button->setPosition(skipBounds_.origin);
-            addChild(button);
+            skipBounds_ = {center.x - 90, center.y - 245, 180, 42};
+            art::Banner(*this,{center.x,center.y-224},180,42);
             Text(*this, "跳过奖励  X", 18, {skipBounds_.getMidX(), skipBounds_.getMidY()});
         }
         Focus(0);
@@ -142,14 +142,24 @@ public:
 
 private:
     int Hit(Vec2 point) const {
-        for (int i = 0; i < count_; ++i) if (bounds_[i].containsPoint(point)) return i;
+        for (int i = 0; i < count_; ++i) {
+            const auto p = cards_[i]->convertToNodeSpace(convertToWorldSpace(point));
+            if (Rect(-102,-halfHeight_,204,2*halfHeight_).containsPoint(p)) return i;
+        }
         return -1;
     }
 
     void Focus(int index) {
-        cards_[index_]->setColor({39, 24, 26});
+        if (index_ == index) return;
         index_ = index;
-        cards_[index_]->setColor({101, 54, 36});
+        for (int i=0;i<count_;++i) {
+            auto* card = cards_[i];
+            const bool active = i == index;
+            card->stopAllActions();
+            card->setLocalZOrder(active ? 2 : 1);
+            card->runAction(Spawn::create(ScaleTo::create(0.12f,active ? 1.04f : 0.94f),
+                MoveTo::create(0.12f,{card->getPositionX(),active ? 308.f : 294.f}),nullptr));
+        }
     }
 
     void Pick(int index) {
@@ -170,12 +180,12 @@ private:
 
     std::function<void(std::uint8_t)> onPick_;
     std::function<void()> onSkip_;
-    std::array<LayerColor*, core::kMaxRewardChoices> cards_{};
-    std::array<Rect, core::kMaxRewardChoices> bounds_{};
+    std::array<Node*, core::kMaxRewardChoices> cards_{};
+    float halfHeight_ = 143;
     std::array<EventListener*, 3> listeners_{};
     Rect skipBounds_{};
     int count_ = 0;
-    int index_ = 0;
+    int index_ = -1;
     int pressed_ = -1;
     bool skipPressed_ = false;
     bool picked_ = false;
@@ -186,15 +196,21 @@ void DrawRewardDetails(cocos2d::Node& parent, const core::RewardChoice& reward,
                        std::uint8_t i, float x, float y) {
     if (reward.kind == core::RewardKind::Card) {
         const auto& card = core::kCards[reward.cards[i]];
-        const bool illustrated = art::CardImage(parent,card,{x-68,y+76},{54,54}) != nullptr;
-        Text(parent, card.name, 24, {x + (illustrated ? 17 : 0), y + 91});
-        Text(parent, std::to_string(card.cost) + " 能量", 18, {x + (illustrated ? 17 : 0), y + 56});
-        for (std::uint8_t j = 0; j < card.effectCount; ++j) {
-            Text(parent, cardtext::EffectText(card.effects[j]), 15, {x, y + 15 - j * 44.0f});
-        }
-        if (card.lifestealPct > 0) {
-            Text(parent, "自身回复实际扣血量的" + std::to_string(card.lifestealPct) + "%", 15,
-                 {x, y - 73});
+        art::Place(parent,art::kCardFrame,{x,y},{204,286});
+        auto* name = Text(parent,card.name,21,{x+10,y+116});
+        name->setTextColor({65,31,23,255});
+        auto* cost = Text(parent,std::to_string(card.cost),20,{x-78,y+116});
+        cost->setTextColor({54,24,19,255});
+        art::Panel(parent,{x,y+27},{178,118},{38,23,26,255});
+        art::CardImage(parent,card,{x,y+27},{176,112});
+        const auto count = card.effectCount + (card.lifestealPct > 0 ? 1 : 0);
+        for (int j=0; j<count; ++j) {
+            const auto line = j<card.effectCount ? cardtext::EffectText(card.effects[j]) :
+                "吸血 / 实际伤害的" + std::to_string(card.lifestealPct) + "%";
+            const float row = 88.f/count;
+            auto* description = Text(parent,line,15,{x,y-46-row*(j+0.5f)});
+            const auto size = description->getContentSize();
+            description->setScale(std::min({1.f,182/size.width,(row-2)/size.height}));
         }
     } else {
         const auto& relic = core::kRelics[reward.relics[i]];

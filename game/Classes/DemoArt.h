@@ -109,4 +109,72 @@ inline void Backdrop(cocos2d::Node& parent, const char* path) {
     Place(parent, path, center, size, true);
 }
 
+
+// Faceted red enamel framed in gold. The caller owns the hit rectangle.
+inline void Banner(cocos2d::Node& parent, cocos2d::Vec2 at, float width, float height) {
+    using namespace cocos2d;
+    auto* plate = DrawNode::create();
+    plate->setPosition(at);
+    parent.addChild(plate);
+    auto fill = [&](float inset, Color4F c) {
+        const float x = width/2-inset, y = height/2-inset;
+        Vec2 v[] = {{-x,0},{-x+15,-y},{x-15,-y},{x,0},{x-15,y},{-x+15,y}};
+        plate->drawSolidPoly(v,6,c);
+    };
+    fill(0,{0.93f,0.66f,0.31f,1});
+    fill(1.4f,{0.14f,0.055f,0.06f,1});
+    fill(4,{0.39f,0.105f,0.105f,1});
+    for (float d : {-1.f,1.f}) {
+        const float x = d*(width/2-20);
+        Vec2 gem[] = {{x-4,0},{x,7},{x+4,0},{x,-7}};
+        plate->drawSolidPoly(gem,4,{1,0.76f,0.4f,1});
+    }
+}
+
+inline void Hall(cocos2d::Node& parent, bool victory = true) {
+    using namespace cocos2d;
+    Backdrop(parent,kMenu);
+    Panel(parent,{480,300},{960,600},victory ? Color4B(35,10,19,43) : Color4B(19,21,49,101));
+    auto* crest = DrawNode::create();
+    parent.addChild(crest);
+    const Color4F light{1,0.79f,0.4f,1}, dim{0.8f,0.46f,0.19f,0.53f};
+    const Vec2 c(480,492);
+    for (int i=0;i<32;++i) {
+        const auto dir = Vec2::forAngle(i*0.19634954f);
+        crest->drawSegment(c+dir*30,c+dir*(i%4 ? 35.f : 45.f),0.8f,dim);
+    }
+    crest->drawCircle(c,26,0,48,false,dim);
+    for (float d : {-1.f,1.f}) {
+        crest->drawSegment(c+Vec2(d*48,0),c+Vec2(d*141,0),0.8f,dim);
+        crest->drawTriangle(c+Vec2(0,24),c+Vec2(12*d,0),c-Vec2(0,24),d>0?light:dim);
+        crest->drawTriangle(c+Vec2(24*d,0),c+Vec2(0,7),c-Vec2(0,7),light);
+    }
+    // Offset the cycles so the particles never rise as one row.
+    for (int i=0;i<38;++i) {
+        auto* ember = DrawNode::create();
+        const float x = 18.f+(i*157)%925;
+        ember->setPosition(x,30.f+(i*97)%430);
+        ember->drawSolidCircle(Vec2::ZERO,0.9f+0.45f*(i%3),0,8,light);
+        parent.addChild(ember);
+        ember->setOpacity(0);
+        const Vec2 drift(8.f-i%17,55.f+i%39);
+        ember->runAction(RepeatForever::create(Sequence::create(
+            DelayTime::create(0.11f*(i%13)),Spawn::create(MoveBy::create(3,drift),
+            Sequence::create(FadeTo::create(1,205),FadeOut::create(2),nullptr),nullptr),
+            MoveBy::create(0,-drift),nullptr)));
+    }
+}
+
+inline void Title(cocos2d::Node& parent, const std::string& text, bool victory = true) {
+    using namespace cocos2d;
+    auto* label = Label::createWithTTF(text,kDisplayFont,66);
+    label->setTextColor(victory ? Color4B(255,222,148,255) : Color4B(255,158,128,255));
+    label->enableOutline({57,22,15,255},2);
+    label->enableShadow({30,6,8,230},{0,-5});
+    label->setPosition(480,407);
+    parent.addChild(label);
+    label->setScale(0.86f);
+    label->runAction(EaseBackOut::create(ScaleTo::create(0.42f,1)));
+}
+
 }  // namespace game::art
